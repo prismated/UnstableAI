@@ -1,4 +1,6 @@
-![UnstableAI](readme/splash.png)
+<p align="center">
+  <img src="readme/splash.png" alt="UnstableAI" width="720">
+</p>
   
 
 
