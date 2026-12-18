@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UnstableAI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="img/uai_icon.ico">
+<link rel="stylesheet" href="css/style.css?v=20261212a">
+<link rel="stylesheet" href="css/mascot.css?v=20261126a"><!-- mascot (experimental) -->
+</head>
+<body>
+<header id="topbar">
+  <div class="dragzone pywebview-drag-region" id="dragZone" title=""></div>
+  <div class="apptitle"><span class="tu">Unstable</span><span class="ta">AI</span></div>
+  <div class="menu" id="fileMenu">
+    <button class="menubtn" id="btnFile">File</button>
+    <div class="menulist" hidden>
+      <button data-act="newTabCanvas">New Canvas tab</button>
+      <button data-act="newTabGenerate">New Generate tab</button>
+      <button data-act="newTabUpscale">New Upscale tab</button>
+      <button data-act="newTabRestore">New Restoration tab</button>
+      <button data-act="newTab3D">New 3D View tab</button>
+      <button data-act="newTabDream" data-flag="dream" hidden>New Dream Machine tab</button>
+      <button data-act="dupTab">Duplicate this tab</button>
+      <button data-act="closeOthers">Close other tabs</button>
+      <button data-act="closeAll">Close all tabs</button>
+      <hr>
+      <button data-act="openProject">Open project…</button>
+      <button data-act="saveProject">Save project (Ctrl+S)</button>
+      <button data-act="saveProjectAs">Save project as…</button>
+      <hr data-modes="canvas">
+      <button data-modes="canvas" data-act="openGenerated" title="A picture UnstableAI made, or the .json saved next to it: the picture becomes a layer (where it was generated) and its prompt and settings go into the panel">Open generated picture + settings…</button>
+      <button data-modes="canvas" data-act="importImage">Import image as layer…</button>
+      <button data-modes="canvas" data-act="openPsd">Open PSD…</button>
+      <button data-modes="canvas" data-act="reloadPsd">Reload PSD from path</button>
+      <button data-modes="canvas" data-act="exportPsd">Export PSD (visible layers)…</button>
+      <hr>
+      <button data-act="openOutputs">Open outputs folder</button>
+      <hr>
+      <button data-act="manager" title="Models, node packs, downloads, model folders">Model Manager</button>
+      <button data-act="queue" title="Runs waiting, running and finished: prompt, seed, size, time">Queue Manager</button>
+      <button data-act="preferences" title="Memory, theme, interface scale">Preferences…</button>
+      <button data-act="resetPanels">Reset panel layout</button>
+      <button data-act="settings" title="ComfyUI, window, saving">Settings…</button>
+      <hr>
+      <button data-act="restart" title="Close UnstableAI, stop its ComfyUI and start both again (e.g. after installing node packs)">Restart (UnstableAI + ComfyUI)</button>
+      <button data-act="quit">Quit</button>
+    </div>
+  </div>
+  <div class="menu" id="editMenu" data-modes="canvas">
+    <button class="menubtn" id="btnEdit">Edit</button>
+    <div class="menulist" hidden>
+      <button data-act="undo">Undo (Ctrl+Z)</button>
+      <button data-act="redo">Redo (Ctrl+Shift+Z)</button>
+      <hr>
+      <button data-act="cut">Cut layer inside box (Ctrl+X)</button>
+      <button data-act="copy">Copy layer inside box (Ctrl+C)</button>
+      <button data-act="copyMerged">Copy visible inside box (Ctrl+Shift+C)</button>
+      <button data-act="paste">Paste as new layer (Ctrl+V)</button>
+      <button data-act="clearBox">Clear layer inside box (Del)</button>
+      <button data-act="bgfix">Clean flat background… (experimental)</button>
+      <hr>
+      <button data-act="selectAll">Select all layers</button>
+      <button data-act="dupLayers">Duplicate selected layers</button>
+      <button data-act="mergeLayers">Merge selected / merge down</button>
+      <button data-act="deleteLayers">Delete selected layers</button>
+      <hr>
+      <button data-act="boxContent" title="Bounding box on everything visible on the raster layers">Fit bbox to visible content</button>
+      <button data-act="boxLayer">Fit bbox to active layer</button>
+      <button data-act="fitBox">Fit selected layers to box</button>
+      <button data-act="cropBox">Crop selected layers to box</button>
+      <hr>
+      <button data-act="new">Clear this canvas</button>
+    </div>
+  </div>
+  <button class="menubtn topmore tmhide" id="topMore" data-opens-menu title="Top-bar items that do not fit the window right now">⋯</button>
+  <div class="psdbar" data-modes="canvas">
+    <input id="psdPath" type="text" spellcheck="false" placeholder="PSD path, e.g. G:\Art\scene.psd  (used by Reload and Export)">
+    <button id="btnPsdBrowse" title="Choose a PSD file">Browse</button>
+    <button id="btnPsdReload" title="Re-read the PSD at this path and replace the layers that came from it">Reload</button>
+    <button id="btnExtEdit" title="Save the canvas to the PSD and open it in your image editor (File › Settings › External editor). Saving there reloads it here automatically.">Edit externally</button>
+    <label class="chk" title="Reload automatically whenever the file changes on disk"><input type="checkbox" id="psdWatch"> Auto</label>
+  </div>
+  <span class="spacer"></span>
+  <span id="conn" class="conn off" title="ComfyUI connection"><i></i><span id="connText">not connected</span></span>
+  <button id="btnWorkflow" title="Open the ComfyUI nodes of the current settings in a Workflow tab (edit, save as a ComfyUI workflow, open in ComfyUI)">Workflow</button>
+  <button id="btnRefresh" title="Re-read model lists from ComfyUI">Refresh models</button>
+  <button id="btnFreeVram" title="Unload all models from ComfyUI and free VRAM (checks that it actually happened and retries)">Free VRAM</button>
+  <div class="winctl" id="winCtl">
+    <button id="winMin" class="wbtn" title="Minimise" hidden><svg viewBox="0 0 12 12"><path d="M1 6.5h10v1H1z"/></svg></button>
+    <button id="winMax" class="wbtn" title="Maximise / restore" hidden><svg viewBox="0 0 12 12"><path d="M1.5 1.5h9v9h-9zM2.5 2.5v7h7v-7z" fill-rule="evenodd"/></svg></button>
+    <button id="winClose" class="closebtn" title="Quit UnstableAI (asks about unsaved projects)"><svg viewBox="0 0 12 12"><path d="M2.2 1.5 6 5.3l3.8-3.8.7.7L6.7 6l3.8 3.8-.7.7L6 6.7l-3.8 3.8-.7-.7L5.3 6 1.5 2.2z"/></svg></button>
+  </div>
+</header>
+<div id="grips" hidden><i data-g="n"></i><i data-g="s"></i><i data-g="e"></i><i data-g="w"></i><i data-g="ne"></i><i data-g="nw"></i><i data-g="se"></i><i data-g="sw"></i></div>
+<div id="tabbar">
+  <div id="tabList"></div>
+  <button id="tabAdd" title="New tab: Canvas, Generate or Upscale (or duplicate this one)"><span class="tabaddbox"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg></span></button>
+  <span class="spacer"></span>
+  <span class="muted tabhint">Ctrl+Alt+1…9 switch tabs · double-click a tab to rename · right-click for more</span>
+</div>
+<div id="tabMenu" class="menulist floating" hidden></div>
+
+<div id="main">
+  <aside id="left" class="panel" data-modes="canvas generate upscale restore dream view3d">
+   <div class="leftfix">
+    <div class="genrow">
+      <button id="btnGenerate" class="primary" title="Ctrl+Enter">Generate</button>
+      <div class="stepper" title="Images to generate. Each one is a separate run with the next seed (seed, seed+1, …).">
+        <input type="number" id="genCount" data-s="count" min="1" max="64" step="1">
+        <div class="stpcol">
+          <button type="button" class="stp" data-d="1" tabindex="-1" title="One more">+</button>
+          <button type="button" class="stp" data-d="-1" tabindex="-1" title="One fewer">−</button>
+        </div>
+      </div>
+      <button id="btnCancel" data-opens-menu hidden title="Cancel the current run, the queued ones, or both">Cancel</button>
+    </div>
+    <div class="denoiserow" data-modes="canvas" title="How much of the existing image in the box may change (image-to-image and inpainting). Text-to-image and empty areas always use 1.">
+      <span>Denoise</span>
+      <input type="range" id="denoiseRange" min="0" max="1" step="0.05">
+      <input type="number" id="denoiseNum" min="0" max="1" step="0.01">
+    </div>
+    <div id="progress" hidden><div id="progressBar"></div><span id="progressText"></span></div>
+    <div id="genError" class="errorbox" hidden></div>
+    <div id="genWarn" class="warnbox" hidden></div>
+   </div>
+   <div class="leftscroll">
+
+    <details open data-modes="view3d" id="v3Panel"><summary>3D from a picture</summary>
+      <div class="note">TripoSplat or Idol turns one picture of an object into a 3D gaussian splat. It works best on a single object
+        cut out from its background (stylized objects and characters especially).</div>
+      <div id="v3SrcBox" class="checker" title="Click to choose a picture – or drop / paste one"><img id="v3Src" alt="" hidden><div id="v3SrcEmpty" class="muted">Drop, paste (Ctrl+V) or click to choose a picture</div></div>
+      <div class="muted v3srcname" id="v3SrcName"></div>
+      <div class="btnrow">
+        <button id="v3Choose" title="A picture file">Choose…</button>
+        <button id="v3FromBox" title="What is visible inside the bounding box of the last Canvas tab you used">Canvas box</button>
+      </div>
+      <div class="btnrow">
+        <button id="v3Cut" title="BiRefNet cuts the object out (the background becomes transparent) – you see the result here before generating">Remove background</button>
+        <button id="v3Uncut" title="Back to the picture as it was before the background was removed">Original</button>
+      </div>
+      <label title="What counts as the object">Object
+        <select id="v3Bg">
+          <option value="auto">Transparency, else remove the background</option>
+          <option value="birefnet">Always remove the background (BiRefNet)</option>
+          <option value="none">The picture as it is (transparency or whole)</option>
+        </select></label>
+      <div class="subhead">Shape hint</div>
+      <textarea id="v3Desc" rows="2" data-hist="shape3d" spellcheck="false" placeholder="What is it? a person, anime girl, horse, dragon, headband, toy car, bottle … or: cubic, spherical, ring, tubular, flat"
+        title="TripoSplat reads no text: these words pick a volume – shape words (cubic, tubular …) first, then what it is: a person, a stylized character (anime, chibi, plush …), an animal, a creature, or an object (car, headband, head …). The object's silhouette, shaded as that volume, guides how deep and round it becomes."></textarea>
+      <label>Shape <select id="v3Shape" title="Auto = from the description; or choose the volume"><option value="auto">Auto (from the description)</option></select></label>
+      <div class="v3slider" title="How much the shape hint counts: 0 = off, 0.2–0.4 = a nudge, 1 = only the hint's volume (colours always come from the picture)">
+        <span class="arlab">Strength <span class="arval" id="v3StrVal"></span></span>
+        <input type="range" id="v3Str" min="0" max="1" step="0.05">
+      </div>
+      <div id="v3CueRow"><img id="v3Cue" class="checker" alt="" hidden title="The shape hint: the silhouette shaded as the chosen volume (what TripoSplat sees beside your picture)"><div id="v3CueNote" class="note"></div></div>
+    </details>
+    <details open data-modes="view3d"><summary>Making the 3D</summary>
+      <label title="Both run on ComfyUI's TripoSplat nodes. Idol is Comfy-Org's fine-tune of TripoSplat: sharper on stylized characters and props.">Model
+        <select id="v3Engine"><option value="idol">Idol (TripoSplat fine-tune)</option><option value="triposplat">TripoSplat</option></select></label>
+      <div class="grid2">
+        <label title="Same seed + same settings = the same splat">Seed<input type="number" id="v3Seed" min="0" step="1"></label>
+        <label class="chk" title="A new seed every run"><input type="checkbox" id="v3Random"> Random</label>
+        <label>Steps<input type="number" id="v3Steps" min="1" max="100" step="1"></label>
+        <label title="TripoSplat and Idol are made for about 3">CFG<input type="number" id="v3Cfg" min="1" max="15" step="0.5"></label>
+      </div>
+      <label title="How many gaussians the splat gets. 262144 matches TripoSplat's point density; more is denser, not more detailed (more VRAM / time)">Gaussians
+        <select id="v3Gauss"><option value="131072">131 072 (faster)</option><option value="262144">262 144 (as trained)</option><option value="524288">524 288 (denser)</option></select></label>
+      <label title="Besides the file the viewer reads (.ksplat), also save this format in the outputs folder">Also save as
+        <select id="v3ExportFmt"><option value="spz">.spz (small, for web / AR viewers)</option><option value="ply">.ply (standard 3DGS, all data)</option><option value="none">nothing else</option></select></label>
+      <label class="chk" title="Show TripoSplat's coarse 3D preview while it samples"><input type="checkbox" id="v3Live"> Live preview while generating</label>
+      <div id="v3ResWrap" hidden><div class="subhead">Results</div><div id="v3Results" class="btnrow wrap"></div></div>
+    </details>
+    <details open data-modes="view3d" id="v3XfPanel"><summary>Object (move / rotate / scale)</summary>
+      <div class="note">Poses the 3D result itself – snapshots show it this way. In the view: <b>Object mode</b> (M) or hold
+        <b>Ctrl</b>: drag = turn / tilt, right-drag = move, wheel = scale. Double-click a slider: back to 0.</div>
+      <div class="btnrow"><button id="v3ObjMode" title="Mouse moves the object instead of the camera (M)">Object mode</button>
+        <button id="v3XfReset" title="Back to how it came out">Reset</button></div>
+      <div id="v3XfTurns" class="btnrow" title="Quarter turns">
+        <button data-ax="1" data-deg="-90">Turn −90°</button><button data-ax="1" data-deg="90">Turn +90°</button>
+        <button data-ax="0" data-deg="90">Tilt 90°</button><button data-ax="2" data-deg="90">Roll 90°</button></div>
+      <div id="v3XfBox"></div>
+    </details>
+    <details open data-modes="view3d" id="v3BlPanel"><summary>Blender</summary>
+      <div class="note">Saves the result as a plain Blender scene (.blend, no add-ons): the splat as points you can move,
+        delete or reshape, the object's pose and this view's camera. Save it in Blender (Ctrl+S) and the 3D View
+        updates: the points, the object and the camera (its field of view and render size too).</div>
+      <div class="btnrow"><button id="v3BlSave" class="primary" title="Write <result>.blend next to the result and open it in Blender">Save as Blender scene</button>
+        <button id="v3BlOpen" title="Open the linked .blend in Blender">Open in Blender</button></div>
+      <div class="btnrow"><button id="v3BlImport" title="Read the .blend now">Update now</button>
+        <label class="chk" title="Read the .blend whenever it is saved"><input type="checkbox" id="v3BlWatch"> Follow saves</label>
+        <button id="v3BlUnlink" class="mini" title="Stop following the .blend">Unlink</button></div>
+      <div id="v3BlStatus" class="muted v3blstatus"></div>
+      <div id="v3BlFound" class="muted v3blfound"></div>
+      <div class="v3blpath"><input type="text" id="v3BlPath" spellcheck="false" title="blender.exe – empty = found automatically"><button id="v3BlSetPath" class="mini">Set</button></div>
+    </details>
+    <details data-modes="view3d" id="v3Models"><summary>Models<span id="v3ModelsSum" class="muted"></span></summary>
+      <div id="v3ModelList" class="v3models"></div>
+      <div class="btnrow"><button id="v3OpenMgr" title="Manager › Models › 3D View (TripoSplat) downloads them">Model Manager…</button></div>
+    </details>
+    <details open data-modes="restore" id="rsPanel"><summary>Restoration</summary>
+      <div class="note">Qwen-Image 2.1 redraws the picture clean – noise, grain, blur, scratches and compression artifacts removed. The picture is <b>image_1</b>; reference pictures below become <b>image_2</b>, <b>image_3</b> … – name them in the request to say what each one is for.</div>
+      <div class="upsrc">
+        <div id="rsSrcThumb" title="The picture to restore. Drop an image here or on the view, paste it (Ctrl+V), or take it from a Canvas bounding box."></div>
+        <div class="col">
+          <button id="rsPick">Choose picture…</button>
+          <button id="rsFromCanvas" title="Take what is inside the bounding box of the last Canvas tab">From canvas box</button>
+          <span id="rsSrcInfo" class="muted"></span>
+        </div>
+      </div>
+      <div class="subhead">Reference images <button class="mini" id="rsAddRef" title="Add reference pictures from files (or drop them on this list)">+</button><button class="mini" id="rsRefFromCanvas" title="Add what is inside the bounding box of the last Canvas tab as a reference">From canvas box</button></div>
+      <div id="rsRefs" class="rsrefs"></div>
+      <label class="col">Request <span class="muted rshint">what to restore, and what each reference is for</span><textarea id="rsPrompt" data-hist="restore" rows="5" spellcheck="false"></textarea></label>
+      <div class="aichips rschips" id="rsChips"></div>
+      <div class="subhead">Restoration LoRA</div>
+      <label>LoRA<select id="rsLora"></select></label>
+      <label title="How strongly the Restore LoRA acts: 1 = default · about 0.5 for blurry photos (out of focus, shaky, video frames) · 0 = off">Restore strength<input type="number" id="rsLoraW" min="0" max="2" step="0.05"></label>
+      <input type="range" class="underslider" id="rsLoraWR" min="0" max="2" step="0.05" title="Restore LoRA strength (double-click: 1)">
+      <div class="subhead">Sampling</div>
+      <label class="chk" title="Turbo: Turbo LoRA and 8 steps (about 3x faster). Off: 25 steps."><input type="checkbox" id="rsTurbo"> Turbo (Turbo LoRA, fewer steps)</label>
+      <div id="rsTurboLoraWrap">
+        <label>Turbo LoRA<select id="rsTurboLora"></select></label>
+        <label title="How strongly the Turbo LoRA acts: 1 = as made (8 steps) · lower keeps more detail but may need more steps">Turbo strength<input type="number" id="rsTurboW" min="0" max="2" step="0.05"></label>
+        <input type="range" class="underslider" id="rsTurboWR" min="0" max="2" step="0.05" title="Turbo LoRA strength (double-click: 1)">
+      </div>
+      <div class="denoiserow" title="1 = the picture is only the reference: a full, clean redraw (default). Lower = start from the picture itself and change it less – keeps more of it, also more of its noise.">
+        <span>Denoise</span><input type="range" id="rsDenoise" min="0.05" max="1" step="0.05"><input type="number" id="rsDenoiseN" min="0.01" max="1" step="0.01">
+      </div>
+      <label>Steps<input type="number" id="rsSteps" min="0" max="100" step="1" title="0 = automatic: 8 with Turbo, 25 without"></label>
+      <label title="CFG for Qwen-Image 2.1: 1 = no negative pass (fastest; right for the Turbo LoRA). About 2.5–4 without Turbo follows the Request more strictly but takes twice as long.">CFG<input type="number" id="rsCfg" min="1" max="10" step="0.1"></label>
+      <label title="Seed of the first picture; the next ones use seed+1, seed+2, …">Seed<span class="seedwrap"><input type="number" id="rsSeed" min="0" step="1"><button type="button" class="mini" id="rsSeedLast" title="Use the seed of the selected result">↺</button></span></label>
+      <label class="chk" title="A new random seed for every run"><input type="checkbox" id="rsSeedRnd"> Random seed</label>
+      <div class="note" id="rsCfgNote"></div>
+      <div class="subhead">Size</div>
+      <label>Mode<select id="rsMode">
+        <option value="tiled">Tiled – refine the picture tile by tile</option>
+        <option value="single">Single pass – the whole picture at once</option>
+      </select></label>
+      <div id="rsModeNote" class="note"></div>
+      <div class="grid2" data-rs="tiled">
+        <label title="Refine at this multiple of the picture's size: 1 = as it is, 1.5–2 = more room for fine detail (more tiles, slower)">Refine scale<input type="number" id="rsScale" min="1" max="2" step="0.25"></label>
+        <label title="Size of each tile; about 1.5–2 MP suits Qwen-Image best">Tile MP<input type="number" id="rsTileMp" min="0.5" max="4" step="0.25"></label>
+      </div>
+      <label data-rs="tiled" title="How far neighbouring tiles overlap; they are blended across it so no seams show">Overlap<input type="number" id="rsOverlap" min="0" max="512" step="16"></label>
+      <label class="chk" data-rs="tiled" title="A vision model (Qwen-Image 2.1's own Qwen3-VL) first describes what every tile shows. Each tile is then redrawn with your Request as the instruction plus its own description as the subject: &quot;&lt;Request&gt; … This part of the picture shows: &lt;description&gt;&quot;. Uses the vision-model settings of the Upscale tab; saved descriptions are re-used for the same picture."><input type="checkbox" id="rsDescribe"> Describe each tile with a vision model</label>
+      <label data-rs="single" title="The size Qwen works at. Small pictures are worked on larger (finer detail), big ones smaller; about 1–2.5 MP suits Qwen-Image best.">Work MP<input type="number" id="rsMp" min="0.5" max="4" step="0.25"></label>
+      <label class="chk" title="Scale the result back to the size of the source picture (off: keep the size it was worked at)"><input type="checkbox" id="rsKeepSize"> Same size as the source</label>
+      <label title="Pull the result back to the colours of the source picture (tiled: each tile to its own part of the source): 0 = Qwen's colours, 1 = the source's">Keep colours<input type="range" id="rsKeep" min="0" max="1" step="0.05"><output id="rsKeepO"></output></label>
+      <label class="chk" title="Qwen-Image 2.1 keeps transparency: the model card's trigger sentences are added around your Request and the result is an RGBA picture. Where Qwen-Image does not make an area transparent itself, the source picture's transparency is used (enlarged). Transparent areas of the source are filled with the colours around them for the model, so no dark fringes show."><input type="checkbox" data-s="qwen_rgba"> Transparent background (RGBA)</label>
+      <div id="rsPlan" class="note"></div>
+    </details>
+
+    <details open data-modes="upscale" id="upPanel"><summary>Upscale</summary>
+      <label>Method<select id="upMethod">
+        <option value="tiled">Tiled redraw – SDXL / Illustrious / Anima (model below)</option>
+        <option value="qwen_2k">Qwen-Image 2.1 – 2K upscale (one pass)</option>
+        <option value="qwen_tiled">Qwen-Image 2.1 – tiled upscale</option>
+        <option value="qwen_tiled_llm">Qwen-Image 2.1 – tiled + AI tile descriptions</option>
+        <option value="h3_x">MiniMax H3 Image – one pass, up to 20 MP (experimental)</option>
+        <option value="h3_tiled">MiniMax H3 Image – tiled (experimental)</option>
+      </select></label>
+      <div id="upMethodNote" class="note"></div>
+      <div class="upsrc">
+        <div id="upSrcThumb" title="The picture to upscale. Drop an image here or on the view, paste it, or send one from a Canvas / Generate tab."></div>
+        <div class="col">
+          <button id="upPick">Choose picture…</button>
+          <button id="upFromCanvas" title="Take what is inside the bounding box of the last Canvas tab">From canvas box</button>
+          <span id="upSrcInfo" class="muted"></span>
+        </div>
+      </div>
+      <div data-up="tiled">
+        <div class="grid2">
+          <label>Target<select id="upTarget"><option value="scale">Scale factor</option><option value="mp">Megapixels</option></select></label>
+          <label id="upScaleWrap">× scale<input type="number" id="upScale" min="1" max="8" step="0.25"></label>
+          <label id="upMpWrapT">Megapixels<input type="number" id="upMpT" min="0.5" max="64" step="0.5"></label>
+        </div>
+        <label title="Optional: enlarge with an upscale model (ESRGAN etc.) before the redraw instead of plain lanczos">Pre-upscale<select id="upModel"></select></label>
+        <div class="grid2">
+          <label>Tile size<input type="number" id="upTile" min="512" max="2048" step="64"></label>
+          <label>Overlap<input type="number" id="upOverlap" min="0" max="512" step="16"></label>
+        </div>
+        <div class="denoiserow" title="How much each tile may change: 0.3–0.45 adds detail and keeps the picture, higher redraws more (use a ControlNet then). Slider in 0.05 steps, type any value.">
+          <span>Denoise</span><input type="range" id="upDenoise" min="0.05" max="1" step="0.05"><input type="number" id="upDenoiseN" min="0.01" max="1" step="0.01">
+        </div>
+        <label title="Pull each redrawn tile back to the colours of its source tile (core ColorTransfer node)">Keep colours<input type="range" id="upKeepT" min="0" max="1" step="0.05"><output id="upKeepTO"></output></label>
+        <label>ControlNet<select id="upCnType">
+          <option value="none">None</option>
+          <option value="canny">Canny</option>
+          <option value="anytest">AnyTest</option>
+          <option value="union">Union Pro (multi guidance)</option>
+        </select></label>
+        <div id="upCnBox">
+          <label>Model<select id="upCnModel"></select></label>
+          <div id="upUnionBox" class="chkrow">
+            <span class="muted">Guidance</span>
+            <label class="chk"><input type="checkbox" id="upUnTile"> Tile</label>
+            <label class="chk"><input type="checkbox" id="upUnCanny"> Canny</label>
+          </div>
+          <label>Strength<input type="range" id="upCnStrength" min="0" max="1.5" step="0.05"><output id="upCnStrengthO"></output></label>
+          <label>End at<input type="range" id="upCnEnd" min="0.1" max="1" step="0.05"><output id="upCnEndO"></output></label>
+          <div id="upCnNote" class="note"></div>
+        </div>
+      </div>
+      <div data-up="qwen">
+        <label class="chk" data-up="qwen_2k qwen_tiled qwen_tiled_llm" title="Turbo: Turbo LoRA and 8 steps (about 3x faster). Off: 25 steps."><input type="checkbox" id="upTurbo"> Turbo (Turbo LoRA, fewer steps)</label>
+        <div class="denoiserow" title="1 = the picture is only the reference (the workflows' default: full redraw). Lower = start from the enlarged picture itself and change it less – keeps layout and colours closer, adds less detail.">
+          <span>Denoise</span><input type="range" id="upQDenoise" min="0.05" max="1" step="0.05"><input type="number" id="upQDenoiseN" min="0.01" max="1" step="0.01">
+        </div>
+        <div id="upTurboLoraWrap">
+          <label>Turbo LoRA<select id="upTurboLora"></select></label>
+          <label title="How strongly the Turbo LoRA acts: 1 = as made (8 steps) · lower keeps more detail but may need more steps">Turbo strength<input type="number" id="upTurboW" min="0" max="2" step="0.05"></label>
+          <input type="range" class="underslider" id="upTurboWR" min="0" max="2" step="0.05" title="Turbo LoRA strength (double-click: 1)">
+        </div>
+        <div data-up="qwen_2k qwen_tiled qwen_tiled_llm">
+        <label>Restore LoRA<select id="upRestoreLora"></select></label>
+        <label title="How strongly the Restore LoRA acts: 1 = default · about 0.5 for blurry photos (out of focus, shaky, video frames) · 0 = off">Restore strength<input type="number" id="upRestoreW" min="0" max="2" step="0.05"></label>
+        <input type="range" class="underslider" id="upRestoreWR" min="0" max="2" step="0.05" title="Restore LoRA strength (double-click: 1)">
+        </div>
+        <label class="chk" data-up="h3_x h3_tiled" title="A language model (Qwen3.5 9B, or MiniMax's 27B enhancer when installed) first turns your Request and the picture into the long brief MiniMax H3 was trained on – as in the community workflow, with its 'reasoning effort xhigh' system prompt. Off: the Request goes to the model as written (faster)."><input type="checkbox" data-s="h3_pe"> Prompt enhancer</label>
+        <label data-up="h3_x h3_tiled" title="The most tokens the prompt enhancer may write (about 0.75 words each). Empty = 8096, as in the community workflow. Fewer is faster; too few and it stops before the brief is finished – then your Request is used as written. Tiled: per tile.">Enhancer max tokens<input type="number" data-s="h3_pe_tokens" data-auto min="64" max="32768" step="64" placeholder="8096"></label>
+        <div class="grid2">
+          <label>Result MP<input type="number" id="upMp" min="1" max="32" step="0.5"></label>
+          <label>Steps<input type="number" id="upSteps" min="0" max="100" step="1" title="0 = automatic: 8 with Turbo, 25 without"></label>
+        </div>
+        <label title="CFG for Qwen-Image 2.1: 1 = no negative pass (fastest; right for the Turbo LoRA). About 2.5–4 without Turbo follows the Request more strictly but takes twice as long.">CFG<input type="number" id="upCfg" min="1" max="10" step="0.1"></label>
+      <label title="Seed of the first picture; the next ones use seed+1, seed+2, …">Seed<span class="seedwrap"><input type="number" id="upSeed" min="0" step="1"><button type="button" class="mini" id="upSeedLast" title="Use the seed of the selected result">↺</button></span></label>
+        <label class="chk" title="A new random seed for every run"><input type="checkbox" id="upSeedRnd"> Random seed</label>
+        <div class="note" id="upCfgNote"></div>
+        <div class="grid2" data-up="qwen_tiled qwen_tiled_llm h3_tiled">
+          <label>Tile MP<input type="number" id="upTileMp" min="0.5" max="4" step="0.25"></label>
+          <label>Overlap<input type="number" id="upOverlapQ" min="0" max="512" step="16"></label>
+        </div>
+        <label data-up="qwen_tiled qwen_tiled_llm" title="1 = your colours, 0 = Qwen's colours">Keep colours<input type="range" id="upKeepQ" min="0" max="1" step="0.05"><output id="upKeepQO"></output></label>
+        <div data-up="h3_x h3_tiled" class="grid2">
+          <label title="Colour transfer from the source picture onto the result (tiled: each tile onto its own part of the source). 0 = MiniMax H3's colours, 1 = fully matched to the source.">Keep colours<input type="range" id="upH3Keep" min="0" max="1" step="0.05"><output id="upH3KeepO"></output></label>
+          <label title="How the colours are matched. Low frequencies: colour, light and shading come from the source, the new fine detail stays – best for upscaling. Lab mean / spread: the overall colour balance only. Histogram: per RGB channel, the strongest match.">Method<select id="upH3KeepMethod">
+            <option value="wavelet">Low frequencies (keeps detail)</option>
+            <option value="reinhard">Lab mean / spread</option>
+            <option value="histogram">Histogram (RGB)</option>
+          </select></label>
+        </div>
+        <label class="chk" data-up="qwen_2k qwen_tiled qwen_tiled_llm" title="Qwen-Image 2.1 keeps transparency: the model card's trigger sentences are added around your Request and the result is an RGBA picture. Where Qwen-Image does not make an area transparent itself, the source picture's transparency is used (enlarged). Transparent areas of the source are filled with the colours around them for the model, so no dark fringes show."><input type="checkbox" data-s="qwen_rgba"> Transparent background (RGBA)</label>
+        <label class="col">Request<textarea id="upPrompt" data-hist="upscale" rows="4" spellcheck="false"></textarea></label>
+      </div>
+        <div data-up="tiled qwen_tiled_llm h3_tiled h3_x" class="llmbox">
+          <div class="subhead" data-up="tiled qwen_tiled_llm h3_tiled">AI tile descriptions</div>
+          <div class="subhead" data-up="h3_x">AI picture description</div>
+          <label class="chk" data-up="tiled h3_tiled" title="A vision model (e.g. Qwen3-VL) captions every tile first; each tile's caption is added to your positive prompt, so the model knows what it is redrawing"><input type="checkbox" id="upLlmOn"> Describe each tile with a vision model</label>
+          <label class="chk" data-up="h3_x" title="A vision model describes the whole picture first; &quot;The picture shows: …&quot; is added to the Request (and goes through the prompt enhancer with it when that is on)."><input type="checkbox" id="upH3Desc"> Describe the picture with a vision model</label>
+          <div id="upLlmFields">
+          <div class="note" id="upLlmNote"></div>
+          <label title="Upper limit for each description (tokens ≈ ¾ of a word)">Token limit<input type="number" id="upLlmTokens" min="16" max="2048" step="16"></label>
+          <label title="The vision-language model that writes the descriptions, loaded as a text encoder. Qwen-Image 2.1's own Qwen3-VL 8B works (and is already loaded).">Vision model<select id="upLlmClip"></select></label>
+          <label class="col" title="Added to the built-in describe instruction as your preferences: what to focus on, what to leave out, how detailed. The model still just describes each tile – it does not answer this text.">Description preferences<textarea id="upLlmPrompt" rows="3" spellcheck="false"></textarea></label>
+          <label class="chk" data-up="tiled qwen_tiled_llm h3_tiled" title="Use the descriptions saved from the last run on this picture (same vision model, instruction, token limit and tile grid) instead of describing every tile again. They are kept with the tab in the session."><input type="checkbox" id="upLlmReuse"> Re-use saved descriptions <span class="muted" id="upLlmSaved"></span></label>
+          <details id="upDescBox" data-up="tiled qwen_tiled_llm h3_tiled"><summary>Descriptions (<span id="upDescN">0</span>)</summary><ol id="upDescs"></ol></details>
+          </div>
+        </div>
+      <div id="upPlan" class="note"></div>
+    </details>
+
+    <details open data-modes="dream" id="dreamPanel"><summary>Dream Machine</summary>
+      <label title="The language model that reads your input pictures and writes the prompts: any model in ComfyUI's models/text_encoders that its TextGenerate node runs – Qwen3.5, Qwen3-VL, Gemma 3 / 4 … GGUF files load through ComfyUI-GGUF. It runs in ComfyUI in its own small workflow, before the pictures.">LLM<select id="drLlm"></select></label>
+      <label id="drEngineRow" hidden title="How a GGUF model runs. ComfyUI: through the ComfyUI-GGUF node pack (only the architectures it knows; vision for some of them). llama.cpp: Dream's own server – any architecture llama.cpp knows, and it sees pictures with the model's vision file (mmproj).">GGUF engine<select id="drEngine">
+        <option value="comfy">ComfyUI (ComfyUI-GGUF)</option><option value="llama">llama.cpp</option></select></label>
+      <label class="chk" id="drGpuRow" hidden title="llama.cpp on the graphics card writes many times faster; ComfyUI's models move to RAM while the prompts are written and come back for the pictures. Needs llama.cpp's CUDA build (≈0.6 GB, Install button)."><input type="checkbox" id="drGguGpu"> llama.cpp on the graphics card</label>
+      <div class="note" id="drLlmNote"></div>
+      <div class="btnrow" id="drEngBtns" hidden><button id="drFork" hidden title="Replaces your ComfyUI-GGUF with molbal's maintained fork, which loads Gemma 4 and Qwen3.5 GGUFs (the old one is kept, disabled). ComfyUI restarts afterwards.">Switch ComfyUI-GGUF to molbal's fork</button><button id="drLlamaInst" hidden>Install llama.cpp</button><button id="drMmGet" hidden title="Finds this model's Hugging Face repository by its file name and downloads its vision part (mmproj) next to it, named so both engines find it">Download its vision file</button></div>
+      <div class="note" id="drEngStat"></div>
+      <label title="How the prompt is written – Auto follows the model family chosen below">Prompt style<select id="drStyle">
+        <option value="">Auto – from the model</option>
+        <option value="tags">SDXL / Illustrious / Pony – Danbooru tags</option>
+        <option value="anima">Anima – tags + simple sentences</option>
+        <option value="natural">Krea 2 / MOSS / FLUX / Qwen – natural language</option>
+      </select></label>
+      <label class="col" title="Style, subject, theme, mood … anything. What you leave open is made up. Quality tags (masterpiece, best quality, score_9, absurdres, cinematic …) and artist tags (artist:name or by name for SDXL / Illustrious, @name for Anima) go at the very start of every prompt.">Request<textarea id="drRequest" data-hist="dream" rows="4" spellcheck="false" data-aihelp placeholder="e.g. masterpiece, artist:wlop, a witch's greenhouse at night, cozy · leave empty for a complete surprise"></textarea></label>
+      <label class="col" title="What must NOT be in the picture. Tag-style models also get these as negative tags.">Exceptions<textarea id="drExceptions" data-hist="dreamneg" rows="2" spellcheck="false" placeholder="what you don't want, e.g. cats, text, glasses"></textarea></label>
+      <label title="Auto: explicit only when the request (or an input picture) is sexual – then the LLM designs the erotic content as carefully as the rest; otherwise nothing sexual is added. Explicit and Not sexual force it. Explicit pictures are of adults only: anything suggesting a minor stops the run.">Content<select id="drContent">
+        <option value="auto">Auto – follow the request</option>
+        <option value="sfw">Not sexual</option>
+        <option value="explicit">Explicit (adults only)</option>
+      </select></label>
+      <label title="How bold the creative brief is for everything your request doesn't state. Low: a cooler, safer brief, no twist. Higher: more temperature (0.5–0.85) and one unexpected but fitting twist, and two themes are seeded more often. Qwen models: how bold the composition, lighting and surroundings are, and up to three seeded creative-direction hints per picture. Variety between pictures comes from the seed.">Creativity<input type="range" id="drCreativity" min="0" max="1" step="0.05"><output id="drCreativityO"></output></label>
+      <label title="The longest creative brief (JSON) the LLM may write (0 = automatic: 1100)">Token limit<input type="number" id="drTokens" min="0" max="2048" step="10"></label>
+      <div class="subhead">Last prompt</div>
+      <textarea id="drLast" rows="5" readonly spellcheck="false" placeholder="The prompt the LLM wrote for the latest picture appears here."></textarea>
+      <div class="btnrow"><button id="drCopy" title="Copy the last prompt">Copy</button><button id="drToGen" title="Open a Generate tab with this prompt and these settings">To Generate tab</button></div>
+      <details id="drBriefBox"><summary>Creative brief of the last prompt</summary><textarea id="drBrief" rows="10" readonly spellcheck="false" placeholder="The decisions the LLM made (concept, mood, subjects, setting, composition, light, style) as JSON – the prompt is rendered from it by code. Also saved with every picture."></textarea></details>
+      <details id="drLogBox"><summary>What the LLM did (last run)</summary><textarea id="drLog" rows="8" readonly spellcheck="false" placeholder="Every step of the last run: describing pictures, writing and checking the brief, retries – with how long each took."></textarea></details>
+    </details>
+
+    <details open data-modes="generate dream"><summary>Image size</summary>
+      <div class="genwh">
+        <label>Width<input type="number" id="txtW" data-s="txt_w" min="64" max="8192" step="8"></label>
+        <button id="txtSwap" class="lockbtn" title="Swap width and height">⇄</button>
+        <label>Height<input type="number" id="txtH" data-s="txt_h" min="64" max="8192" step="8"></label>
+      </div>
+      <label>Aspect<select id="txtAspect">
+        <option value="">— pick to resize at the model's native area —</option>
+        <option value="1:1">1:1 square</option><option value="4:5">4:5</option><option value="3:4">3:4</option>
+        <option value="2:3">2:3 portrait</option><option value="9:16">9:16</option><option value="5:4">5:4</option>
+        <option value="4:3">4:3</option><option value="3:2">3:2 landscape</option><option value="16:9">16:9</option><option value="21:9">21:9</option>
+      </select></label>
+      <div class="note" id="txtNote"></div>
+    </details>
+
+    <details open><summary>Model</summary>
+      <div class="presetrow">
+        <select id="selPreset" title="Saved model sets: family, model, text encoder, VAE and sampling defaults"></select>
+        <button id="btnPresetSave" title="Save the current selection as a model set">Save…</button>
+        <button id="btnPresetDel" title="Delete the selected model set">Delete</button>
+      </div>
+      <label>Family<select data-s="family" id="selFamily"></select></label>
+      <div id="famNotes" class="note" hidden></div>
+      <label><span id="lblModel">Checkpoint</span><select data-s="model" id="selModel"></select></label>
+      <label class="unetOnly">Text encoder<select data-s="clip" id="selClip"></select></label>
+      <label class="unetOnly">Encoder type<select data-s="clip_type" id="selClipType"></select></label>
+      <label>VAE<select data-s="vae" id="selVae"></select></label>
+    </details>
+
+    <details open data-modes="canvas generate upscale restore dream"><summary>LoRA slots <button class="mini" id="btnAddLora" title="Add a LoRA slot">+</button></summary>
+      <div id="loraList"></div>
+    </details>
+
+    <details open id="promptSec"><summary>Prompt</summary>
+      <label class="col" id="posWrap">Positive<textarea data-s="positive" data-aihelp data-hist="positive" rows="5" spellcheck="false" placeholder="{white hair | red hair | blue hair} picks one piece per group for each image, from its seed"></textarea></label>
+      <label class="col" id="negWrap">Negative<textarea data-s="negative" data-aihelp data-hist="negative" rows="3" spellcheck="false"></textarea></label>
+    </details>
+
+    <details open id="samplingSec"><summary>Sampling</summary>
+      <div class="grid2">
+        <label>Steps<input type="number" data-s="steps" min="1" max="200" step="1"></label>
+        <label>CFG<input type="number" data-s="cfg" min="0" max="30" step="0.1"></label>
+      </div>
+      <label>Sampler<select data-s="sampler" id="selSampler"></select></label>
+      <label>Scheduler<select data-s="scheduler" id="selScheduler"></select></label>
+      <div class="grid2">
+        <label>Seed<input type="number" data-s="seed" min="0" step="1"></label>
+        <label class="chk"><input type="checkbox" data-s="random_seed"> Random</label>
+      </div>
+      <div id="h3Box">
+        <label class="chk" title="A language model writes a longer prompt from yours first, looking at the pictures – as the official workflows do (MiniMax H3: Qwen3.5 9B; fast: Pruna's prompt upsampler). Short instructions work best with it. Off: no tokens are generated; your prompt goes to the model as written."><input type="checkbox" data-s="h3_pe"> Prompt enhancer – generate tokens</label>
+        <div class="grid2" id="h3PeOpts">
+          <label title="The most tokens the enhancer may write, its thinking included (about 0.75 words each). Empty = the official workflow's value: 8196 for MiniMax H3, 1536 for the fast model. Fewer is faster; too few and it stops before the prompt is finished – then your own prompt is used.">Max tokens<input type="number" data-s="h3_pe_tokens" data-auto min="64" max="32768" step="64" placeholder="auto"></label>
+          <label class="chk" title="The enhancer reasons first, then writes the prompt (as in the official workflows). Off: it writes the prompt right away – much faster and fewer tokens, sometimes a less careful prompt."><input type="checkbox" data-s="h3_pe_think"> Think first</label>
+        </div>
+        <div class="note" id="h3PeNote"></div>
+      </div>
+    </details>
+
+    <details open data-modes="canvas"><summary>Bounding box</summary>
+      <div class="boxxy">
+        <label>X<input type="number" id="bbX" step="8"></label>
+        <label>Y<input type="number" id="bbY" step="8"></label>
+      </div>
+      <div class="boxwh">
+        <label>W<input type="number" id="bbW" step="8" min="64"></label>
+        <button id="btnBoxSwap" class="lockbtn" title="Swap the box's width and height around its centre (R)"><svg viewBox="0 0 24 24"><path d="M16 3l4 4-4 4V8H5V6h11zM8 13v3h11v2H8v3l-4-4z"/></svg></button>
+        <label>H<input type="number" id="bbH" step="8" min="64"></label>
+        <button id="boxLock" class="lockbtn" title="Lock the aspect ratio: typing W changes H (and the other way round), and dragging the box's handles keeps its shape"><svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg></button>
+      </div>
+      <label>Aspect<select id="boxAspect" title="Change the box's aspect ratio, keeping its area and centre">
+        <option value="">— pick to reshape the box —</option>
+        <option value="1:1">1:1 square</option><option value="4:5">4:5</option><option value="3:4">3:4</option>
+        <option value="2:3">2:3 portrait</option><option value="9:16">9:16</option><option value="5:4">5:4</option>
+        <option value="4:3">4:3</option><option value="3:2">3:2 landscape</option><option value="16:9">16:9</option><option value="21:9">21:9</option>
+      </select></label>
+      <div class="btnrow">
+        <button id="btnBoxDoc" title="Fit the box to the visible raster content (inside it, so it holds no empty pixels)">Fit to content</button>
+        <button id="btnBoxNative" title="Set the box to the model's native size">Native size</button>
+      </div>
+      <label>Resize before generation<select data-s="scale_mode">
+        <option value="none">Off – generate at box size</option>
+        <option value="manual">Manual size</option>
+      </select></label>
+      <div id="manualSize">
+        <label>Scale<input type="range" id="genScale" min="0.25" max="4" step="0.05" title="Multiplier of the box size · double-click for ×1"><output id="genScaleO">×1.00</output></label>
+        <div class="genwh">
+          <label>Gen W<input type="number" id="genW" min="64" step="8"></label>
+          <button id="genLock" class="lockbtn" title="Lock the aspect ratio of the bounding box: changing W changes H and the other way round">
+            <svg viewBox="0 0 24 24"><path d="M10.6 13.4a1 1 0 0 1 0-1.4l3.5-3.5a3 3 0 1 1 4.2 4.2l-2 2a1 1 0 1 1-1.4-1.4l2-2a1 1 0 1 0-1.4-1.4l-3.5 3.5a1 1 0 0 1-1.4 0zM13.4 10.6a1 1 0 0 1 0 1.4l-3.5 3.5a3 3 0 1 1-4.2-4.2l2-2a1 1 0 0 1 1.4 1.4l-2 2a1 1 0 1 0 1.4 1.4l3.5-3.5a1 1 0 0 1 1.4 0z"/></svg>
+          </button>
+          <label>Gen H<input type="number" id="genH" min="64" step="8"></label>
+        </div>
+      </div>
+      <div class="note" id="genSizeNote"></div>
+      <label>Mask blur<input type="range" data-s="mask_blur" min="0" max="64" step="1"><output data-o="mask_blur"></output></label>
+      <label title="Outpainting: how far into the existing image the new part is blended (px). The model always sees everything already inside the box.">Outpaint blend<input type="range" data-s="outpaint_blend" min="0" max="256" step="8"><output data-o="outpaint_blend"></output></label>
+      <label class="chk" id="softWrap"><input type="checkbox" data-s="soft_inpaint"> Soft inpainting (Differential Diffusion)</label>
+      <label class="chk" title="Inpainting / outpainting: the model can redraw the box a little washed out, darker, more contrasty or with another colour cast (SDXL often does). The drift is measured in a ring of the original just around the mask – where nothing should change – and the new part is corrected by it, so it matches the picture again. Deliberate changes (a shirt painted another colour) are kept."><input type="checkbox" data-s="color_transfer"> Color transfer (match the original's tone)</label>
+    </details>
+
+    <details><summary>Advanced</summary>
+      <label id="clipSkipWrap">CLIP skip<input type="number" data-s="clip_skip" min="1" max="4" step="1"></label>
+      <label id="rescaleWrap">Rescale CFG (v-pred)<input type="number" data-s="rescale_cfg" min="0" max="1" step="0.05"></label>
+      <label id="shiftWrap">Shift (0 = model default)<input type="number" data-s="shift" min="0" max="20" step="0.1"></label>
+      <div id="degridWrap">
+        <div class="subhead">VAE DeGrid</div>
+        <label class="chk" title="Krea 2, Qwen-Image, Anima and MOSS decode through a VAE that can leave a faint 2 px grid. VAE DeGrid (ComfyUI-DeGrid) removes it right after decoding; a picture without a grid passes through untouched."><input type="checkbox" data-s="degrid"> Remove the VAE's pixel grid</label>
+        <label title="Auto: measures each picture and sets the strength itself (recommended). Manual: uses Limit below – only if auto visibly under- or over-corrects.">Mode<select data-s="degrid_mode"><option value="auto">Auto (recommended)</option><option value="manual">Manual</option></select></label>
+        <label id="degridLimitWrap" title="Manual only: the largest correction per pixel (0–0.10). The grid is usually 0.005–0.02. Too low: the grid survives in contrasty areas; too high: fine 2–3 px texture (pores, fabric) softens.">Limit<input type="range" data-s="degrid_limit" min="0" max="0.1" step="0.001"><output data-o="degrid_limit"></output></label>
+        <label class="chk" title="Leave a picture completely untouched when no grid is measured (for example after an upscaler). Turn off only to force the filter."><input type="checkbox" data-s="degrid_skip"> Skip pictures without a grid</label>
+        <div class="note" id="degridNote"></div>
+      </div>
+      <div class="subhead" data-modes="canvas">Regional prompts</div>
+      <label class="chk" data-modes="canvas" title="Each region's prompt is used together with the main prompt, so every region knows the whole scene (style, subjects, lighting). Recommended – as in Krita AI Diffusion."><input type="checkbox" data-s="region_root"> Combine the main prompt with each region</label>
+      <label data-modes="canvas" title="Attention masking: one prediction for the whole image, each region's prompt only reaches its area (seamless; SDXL / Illustrious / V-pred with Acly's comfyui-tooling-nodes; MOSS-Image with UnstableAI's own nodes, where overlapping regions read both prompts). Mask blending: every model; the main prompt covers what no region claims, regions blend at their feathered edges.">Method<select data-s="region_method">
+        <option value="auto">Auto (attention masking when possible)</option><option value="mask">Mask blending</option></select></label>
+      <label data-modes="canvas" title="Mask blending: how far (pixels) region edges blend into their neighbours">Edge blend px<input type="number" data-s="region_feather" min="0" max="64" step="2"></label>
+      <div class="note" data-modes="canvas" id="regionMethodNote"></div>
+      <label data-modes="canvas">Box snap<select data-s="snap"><option>8</option><option>16</option><option>32</option><option>64</option></select></label>
+    </details>
+   </div>
+  </aside>
+
+  <div class="splitter" id="splitLeft" data-side="left" title="Drag to resize"><button class="collapse" title="Hide panel">‹</button></div>
+
+  <nav id="toolbar" data-modes="canvas">
+    <button id="tbGenerate" class="tbgen" title="Generate (Ctrl+Enter)"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg><span class="tbq" hidden></span></button>
+    <span class="tbsep"></span>
+    <button data-tool="brush" title="Brush (B)"><svg viewBox="0 0 24 24"><path d="M4 20c0-3 2-4 4-4 1 2 0 4-4 4zM9 15l9-11 2 2-10 10z"/></svg></button>
+    <button data-tool="eraser" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M3 16l9-9 6 6-6 6H7zM13 19h8v-1.5h-6.5z"/></svg></button>
+    <button data-tool="move" title="Move layer (V)"><svg viewBox="0 0 24 24"><path d="M12 2l3.5 4h-2.5v5h5V8.5l4 3.5-4 3.5V13h-5v5h2.5L12 22l-3.5-4H11v-5H6v2.5L2 12l4-3.5V11h5V6H8.500z"/></svg></button>
+    <button data-tool="bbox" title="Bounding box (C)"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM7 7v10h10V7z" fill-rule="evenodd"/><path d="M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z"/></svg></button>
+    <button data-tool="pbox" title="Prompt box (P) – outlines that say what goes where"><svg viewBox="0 0 24 24"><path d="M3 6h11v9H3zm2 2v5h7V8z" fill-rule="evenodd"/><path d="M10 11h11v10H10zm2 2v6h7v-6z" fill-rule="evenodd" opacity=".75"/><path d="M4 3h6v2H4z"/></svg></button>
+    <button data-tool="fill" title="Flood fill (G)"><svg viewBox="0 0 24 24"><path d="M10 2.6 3 9.6l7.4 7.4 7-7zM6 9.6l4-4 4.4 4.4H5.6zM19 13s-2.5 3-2.5 4.5a2.5 2.5 0 0 0 5 0C21.500 16 19 13 19 13zM3 20h11v2H3z"/></svg></button>
+    <button data-tool="line" id="lineBtn" title="Line (L) · hold or right-click: Line / Curve"><svg viewBox="0 0 24 24"><path d="M4.4 21 3 19.6 19.6 3 21 4.4z"/></svg></button>
+    <button data-tool="rect" title="Rectangle (U)"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7z" fill-rule="evenodd"/></svg></button>
+    <button data-tool="pan" title="Pan (H, or hold Space)"><svg viewBox="0 0 24 24"><path d="M8 11V5.500a1.500 1.500 0 013 0V10h1V4a1.500 1.500 0 013 0v6h1V5.500a1.500 1.500 0 013 0V15c0 4-3 7-7 7-3 0-5-1.500-6.500-4.500L4 13c-.500-1.500 1.500-2.500 2.500-1z"/></svg></button>
+    <button data-tool="picker" title="Colour picker (I, or Alt+click)"><svg viewBox="0 0 24 24"><path d="M15 3l6 6-3 3-1-1-8 8H5v-4l8-8-1-1z"/></svg></button>
+    <hr>
+    <input type="color" id="brushColor" value="#ffffff" title="Brush colour">
+    <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="btnRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
+    <button id="btnFit" title="Fit canvas to view (0)">⤢</button>
+  </nav>
+
+  <section id="stage">
+    <div id="toolopts" data-modes="canvas">
+      <label data-tools="brush eraser line curve rect">Size<input type="range" id="brushSize" min="1" max="400" value="40"><output id="brushSizeO">40</output></label>
+      <label data-tools="brush eraser line curve rect fill">Opacity<input type="range" id="brushOpacity" min="0.05" max="1" step="0.05" value="1"><output id="brushOpacityO">100%</output></label>
+      <label data-tools="brush eraser">Hardness<input type="range" id="brushHardness" min="0" max="1" step="0.05" value="0.8"><output id="brushHardnessO">80%</output></label>
+      <label data-tools="fill" title="How different a colour may be and still be filled (0 = exactly the same)">Tolerance<input type="range" id="fillTol" min="0" max="255" step="1" value="32"><output id="fillTolO">32</output></label>
+      <label data-tools="rect" class="chk"><input type="checkbox" id="rectFill"> Filled</label>
+      <span data-tools="bbox" id="boxSizeO" class="muted"></span>
+      <button data-tools="bbox" id="btnBoxSwap2" class="mini" title="Swap the box's width and height around its centre (R)">⇄ Swap W / H</button>
+      <span class="spacer"></span>
+      <span id="toolHint" class="muted"></span>
+    </div>
+    <canvas id="view" data-modes="canvas"></canvas>
+    <div id="dreamInputs" data-modes="dream">
+      <div class="galbar">
+        <b>Input pictures</b>
+        <span id="drInInfo" class="muted"></span>
+        <span class="spacer"></span>
+        <label class="inl" title="How many pictures per row (more rows scroll)">Grid<select id="drGrid"><option value="2">2 × 2</option><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5">5 × 5</option><option value="6">6 × 6</option></select></label>
+        <button id="drAdd" title="Add pictures (or drop / paste them here)">Add…</button>
+        <button id="drClear" title="Remove all input pictures">Clear</button>
+      </div>
+      <div id="drGridBox"><div id="drCells"></div></div>
+    </div>
+    <div class="splitter hsplit" id="drSplit" data-modes="dream" title="Drag to share the space between input pictures and results"></div>
+    <div id="galleryView" data-modes="generate dream">
+      <div class="galbar">
+        <span id="galInfo" class="muted"></span>
+        <span class="spacer"></span>
+        <label class="inl" title="Thumbnail size (Generate: the height of the thumbnail strip)">Size<input type="range" id="galSize" min="120" max="420" step="10"></label>
+        <button id="galLoad" title="Read the settings stored in an image this app made (prompt, model, LoRAs, sampler…) – or drop such a PNG here">Load settings from image…</button>
+        <button id="galClear" title="Remove all images from this gallery (the files stay in the outputs folder)">Clear</button>
+      </div>
+      <div id="galStage" title="Double-click: full size">
+        <img id="galStageImg" alt="" draggable="true">
+        <div id="galStageWait"></div>
+        <div id="galStageBar"></div>
+        <div id="galStageFoot"><span id="galStageInfo"></span><span class="spacer"></span><span id="galStageActs"></span></div>
+      </div>
+      <div id="galGrid"></div>
+      <div id="galEmpty" class="empty">Generated images appear here and are saved straight to the outputs folder, with the ComfyUI workflow inside each PNG.<br>Drop a PNG made by this app here to load its settings.</div>
+    </div>
+    <div id="wfView" data-modes="workflow">
+      <svg id="wfGrid" hidden></svg>
+      <div id="wfWorld"><svg id="wfLinks"></svg></div>
+      <div class="wftools">
+        <button type="button" id="wfSource" data-opens-menu title="What to show: the current settings of a tab, the last generation, a template or a workflow file">Load ▾</button>
+        <span class="wfsep"></span>
+        <span id="wfAdd" class="wfadd" title="Add one of the essential nodes (more nodes: open the workflow in ComfyUI)">
+          <span class="muted">Add</span>
+          <button type="button" data-opens-menu data-group="Loaders">Loaders</button><button type="button" data-opens-menu data-group="Conditioning">Conditioning</button><button type="button" data-opens-menu data-group="Sampling">Sampling</button><button type="button" data-opens-menu data-group="Latent">Latent</button><button type="button" data-opens-menu data-group="Image">Image</button>
+        </span>
+        <span class="wfsep"></span>
+        <button type="button" id="wfArrange" title="Lay the nodes out left to right">Arrange</button>
+        <button type="button" id="wfFitBtn" title="Show all nodes">Fit</button>
+        <span id="wfZoom" class="muted"></span>
+        <span class="spacer"></span>
+        <span id="wfInfo" class="muted"></span>
+        <button type="button" id="wfReload" class="mini" title="Read ComfyUI's node list again (after installing node packs)">↻</button>
+        <button type="button" id="wfSaveApi" title="Save the API-format JSON (for scripts)">API JSON…</button>
+        <button type="button" id="wfSave" title="Save as a ComfyUI workflow file (.json) – drag it onto ComfyUI or open it there">Save workflow…</button>
+        <button type="button" id="wfOpenComfy" class="primary" title="Add it to ComfyUI's Workflows panel and open ComfyUI in the browser – for everything this editor does not do">Open in ComfyUI</button>
+      </div>
+      <div id="wfEmpty" class="wfempty">Empty graph. <b>Load ▾</b> the current settings of a tab or a workflow file, or right-click to add a node.</div>
+      <div class="wfhelp muted">Drag background: pan · wheel: zoom · drag from an output dot to an input dot: connect · drag an input dot away: disconnect · right-click: add / node menu · Del: delete</div>
+    </div>
+    <div id="ddView" data-modes="dreamdebug">
+      <div class="ddbar">
+        <b>Dream Debug</b>
+        <label class="inl">LLM<select id="ddLlm"></select></label>
+        <label class="inl" id="ddEngRow">Engine<select id="ddEngine"><option value="comfy">ComfyUI (ComfyUI-GGUF)</option><option value="llama">llama.cpp</option></select></label>
+        <label class="chk inl" id="ddGpuRow"><input type="checkbox" id="ddGpu"> GPU</label>
+        <label class="inl" title="The prompt format the expansion is asked for">Format<select id="ddStyle"><option value="tags">SDXL / Illustrious tags</option><option value="anima">Anima (tags + sentences)</option><option value="natural">Natural language (Krea 2 …)</option></select></label>
+        <label class="chk inl" title="Clean the result: collapse ',,,' and drop comma items made only of non-visual words (implied connection, a sense of tension …); the raw answer stays under Exact messages"><input type="checkbox" id="ddTidy"> Tidy</label>
+        <label class="chk inl" title="Call the LLM exactly as Canvas's Prompt Helper does: no sampling options at all (the sliders aren't sent)"><input type="checkbox" id="ddHelper"> Prompt Helper call</label>
+      </div>
+      <div class="ddbar">
+        <label class="ddslider" title="Creativity → temperature (0 % = greedy, then 0.1 – 1.5); it also picks the creativity line of the expansion instruction">Creativity<input type="range" id="ddCre" min="0" max="1" step="0.01"><output id="ddCreO"></output></label>
+        <label class="ddslider" title="Randomness → top_p (0.5 – 1.0), top_k (5 – 100) and min_p (0.1 – 0.01)">Randomness<input type="range" id="ddRand" min="0" max="1" step="0.01"><output id="ddRandO"></output></label>
+        <label class="inl">Seed<input type="number" id="ddSeed" min="0" style="width:110px"></label>
+        <label class="chk inl"><input type="checkbox" id="ddRndSeed"> random</label>
+        <label class="inl" title="The longest answer of each step">Tokens<input type="number" id="ddTokens" min="60" max="4096" step="20" style="width:80px"></label>
+      </div>
+      <div class="ddcols">
+        <section class="ddcol">
+          <h4>1 · Request and pictures <span class="muted" id="ddPicInfo"></span></h4>
+          <textarea id="dd_request" rows="5" spellcheck="false" placeholder="The request (what the picture should be)"></textarea>
+          <div id="ddPics"></div>
+          <div class="btnrow"><button id="ddDescribe" title="Describe every picture again with the vision model">Describe pictures</button></div>
+        </section>
+        <section class="ddcol">
+          <h4>2 · Draft prompt</h4>
+          <textarea id="dd_draft" rows="12" spellcheck="false" placeholder="The prompt to expand and creatively polish with the request and the picture descriptions (empty: written from them)"></textarea>
+          <div class="btnrow"><button id="ddExpand" title="Expand and polish the draft with the request and the descriptions">Expand</button>
+            <button id="ddRunAll" class="primary" title="Describe pictures that have no description yet, then expand">Run 1 → 3</button>
+            <button id="ddStop" hidden>Stop</button></div>
+          <div id="ddStatus" class="muted"></div>
+        </section>
+        <section class="ddcol">
+          <h4>3 · Result</h4>
+          <textarea id="dd_result" rows="12" spellcheck="false" placeholder="The expanded prompt"></textarea>
+          <div class="btnrow"><button id="ddCopy" class="primary">Copy</button><button id="ddToDraft" title="Put the result back into the draft to polish it again">Use as draft</button></div>
+        </section>
+      </div>
+      <details class="dddet"><summary>Instructions sent to the LLM (editable)</summary>
+        <div class="ddcols2">
+          <div><div class="ddsub">Describing a picture <button class="mini" id="ddDescribeReset">Reset</button></div><textarea id="ddDescribeTxt" rows="8" spellcheck="false"></textarea></div>
+          <div><div class="ddsub">Expanding the draft (system prompt) <button class="mini" id="ddExpandReset">Reset</button></div><textarea id="ddExpandTxt" rows="8" spellcheck="false"></textarea></div>
+        </div>
+      </details>
+      <details class="dddet"><summary>Exact messages and raw answer of the last expansion</summary><textarea id="ddUser" rows="10" readonly spellcheck="false"></textarea></details>
+      <details class="dddet" open><summary>Log <button class="mini" id="ddClearLog">Clear</button></summary><textarea id="ddLog" rows="6" readonly spellcheck="false"></textarea></details>
+    </div>
+    <div id="v3View" data-modes="view3d">
+      <div id="v3Stage" class="checker">
+        <canvas id="v3Canvas" title="Drag: orbit · Right-drag / Shift-drag: pan · Wheel: closer / farther · Shift+wheel: field of view · Double-click: frame · P: snapshot"></canvas>
+        <img id="v3LiveImg" alt="" hidden>
+        <div id="v3Empty" class="empty"></div>
+        <div id="v3Hud" class="muted"></div>
+      </div>
+      <div class="upbar v3bar">
+        <span id="v3Views" class="v3group" title="Views around the front (yaw 90° = TripoSplat's preview angle; 'Set front' changes it)">
+          <button data-yaw="0" data-pitch="10" title="Front (1)">Front</button><button data-yaw="-90" data-pitch="10">Left</button><button data-yaw="90" data-pitch="10" title="Right (3)">Right</button><button data-yaw="180" data-pitch="10">Back</button><button data-yaw="0" data-pitch="89" title="Top (7)">Top</button><button data-yaw="35" data-pitch="25">¾</button>
+        </span>
+        <button id="v3ObjModeBar" title="Object mode (M): the mouse moves, turns and scales the object instead of the camera (or hold Ctrl)">✥ Object</button>
+        <button id="v3SetFront" title="Make the current direction the front: the view buttons turn around it">Set front</button>
+        <button id="v3Frame" title="Fit the object in the view (F, double-click)">Frame</button>
+        <span class="v3group" title="Field of view: wide = strong perspective, narrow = flat (Shift+wheel)">FOV <input type="range" id="v3Fov" min="10" max="110" step="1"> <b id="v3FovVal"></b></span>
+        <label class="chk" title="Snapshots with a transparent background (ready to drop into a Canvas)"><input type="checkbox" id="v3Transp"> Transparent</label>
+        <input type="color" id="v3BgColor" title="Background colour (when not transparent)">
+        <label class="chk" title="Turn the splat upside-down (if it comes out flipped)"><input type="checkbox" id="v3Flip"> Flip</label>
+        <span class="spacer"></span>
+        <button id="v3Export" hidden title="Show the exported splat file in its folder">Export file</button>
+        <select id="v3SnapSize" title="Snapshot size"><option value="view">View size</option><option value="1024">1024 × 1024</option><option value="1536x1024">1536 × 1024</option><option value="1024x1536">1024 × 1536</option><option value="2048">2048 × 2048</option><option value="blender" hidden>Blender camera</option></select>
+        <button id="v3Snap" class="primary" title="Take a picture of this view and copy it to the clipboard (P) – paste it in any Canvas tab with Ctrl+V">📷 Snapshot</button>
+      </div>
+      <div id="v3Snaps" hidden title="Snapshots: click = copy · right-click = send to a tab / save · double-click = full size"></div>
+    </div>
+    <div id="upView" data-modes="upscale restore">
+      <div id="upStage">
+        <div id="upCompare">
+          <img id="upBefore" alt="">
+          <div id="upAfterWrap"><img id="upAfter" alt=""></div>
+          <div id="upHandle"></div>
+          <canvas id="upLive"></canvas>
+          <div id="upLiveTiles"></div>
+          <img id="upPrevImg" alt="" hidden>
+          <div id="upTileMark"></div>
+          <div id="upDescLayer"></div>
+        </div>
+        <button type="button" id="upDescToggle" class="updesc-toggle on" hidden title="Show or hide each tile's description on the picture">Description: on</button>
+        <div id="upEmpty" class="empty">Choose a picture to upscale – drop it here, paste it (Ctrl+V), or send one from a Canvas or Generate tab.</div>
+      </div>
+      <div class="upbar">
+        <span id="upInfo" class="muted"></span>
+        <span class="spacer"></span>
+        <span class="muted" title="Wheel: zoom at the pointer · drag: pan · drag the line: compare · double-click: fit">Zoom <b id="upZoom">100%</b></span>
+        <button id="upFit" title="Fit the picture in the view (double-click)">Fit</button>
+        <button id="up100" title="Zoom to 1:1 (one picture pixel per screen pixel)">1:1</button>
+        <button id="upOpen" title="Open the result full size">Open</button>
+        <button id="upToCanvas" title="Add the result as a layer in the last Canvas tab">To canvas</button>
+        <button id="upNewCanvas" title="A new Canvas tab made from this picture: the bounding box is the picture's size and the picture is its first layer">New canvas</button>
+        <button id="upAgain" title="Upscale the result again (use it as the new source)">Use as source</button>
+      </div>
+      <div id="upThumbs"></div>
+    </div>
+    <div id="viewbar" data-modes="canvas">
+      <button id="zoomOut" title="Zoom out (-)">−</button>
+      <input type="range" id="zoomSlider" min="0" max="1000" step="1" title="Zoom">
+      <button id="zoomIn" title="Zoom in (+)">+</button>
+      <span id="zoomText">100%</span>
+      <button id="zoom100" title="Actual pixels: one image pixel per screen pixel (1)">100%</button>
+      <button id="fitLayer" title="Fit the active layer in the view">Fit layer</button>
+      <button id="fitVisible" title="Fit everything visible in the view (0)">Fit visible</button>
+      <span class="spacer"></span>
+      <span id="cursorPos" class="muted"></span>
+    </div>
+    <div id="staging" data-modes="canvas" hidden>
+      <div id="stThumbs" title="Click: show in the box · Right-click: add as a raster layer (results stay here)"></div>
+      <div class="stbar">
+        <span id="stInfo" class="muted"></span>
+        <span class="spacer"></span>
+        <button id="stApplyOne" title="Add the selected result as a raster layer and keep the others here (or right-click a thumbnail)">Add as layer</button>
+        <button id="stAccept" class="primary" title="Add the selected result (unless already added) and close (Enter)">Accept</button>
+        <button id="stDiscard" title="Close without adding more (Esc). Layers already added stay.">Discard</button>
+      </div>
+    </div>
+    <div id="toast" hidden></div>
+  </section>
+
+  <div class="splitter" id="splitRight" data-modes="canvas generate" data-side="right" title="Drag to resize"><button class="collapse" title="Hide panel">›</button></div>
+
+  <aside id="right" class="panel" data-modes="canvas generate">
+    <details open data-modes="canvas"><summary>Layers</summary>
+      <div id="layerList"></div>
+      <div class="note lyhint">Drag layers to reorder them (several: Ctrl / Shift+click first) · right-click: duplicate, merge, delete …</div>
+    </details>
+    <details open data-modes="canvas"><summary>Layer settings</summary>
+      <div id="layerProps"></div>
+    </details>
+    <details open data-modes="canvas" id="pboxPanel"><summary>Prompt boxes <button class="mini" id="btnAddPbox" title="Add a prompt box in the middle of the bounding box (or draw one with the Prompt box tool, P)">+</button></summary>
+      <div class="note" id="pboxNote"></div>
+      <div id="pboxList"></div>
+      <div id="pboxKrea" hidden>
+        <label title="What fills the rest of the picture. Empty: taken from the prompt. Krea 2's layout format expects one; don't leave it empty when the prompt is only about the boxes.">Background<input type="text" data-s="krea2_layout_bg" placeholder="from the prompt"></label>
+        <label title="The order of the box numbers in the JSON caption. y x (ymin, xmin, ymax, xmax) is the Ideogram-style layout Krea 2 was trained on; x y is Qwen-VL's order – try it if boxes land in the wrong place.">Box order<select data-s="krea2_box_order"><option value="yx">y x (ymin, xmin, ymax, xmax)</option><option value="xy">x y (xmin, ymin, xmax, ymax)</option></select></label>
+      </div>
+    </details>
+    <details open data-modes="generate" id="refPanel"><summary>Image references <button class="mini" id="btnAddRef" title="Add a reference image">+</button></summary>
+      <!-- in the Canvas tab this block lives in the Layers panel, in its References group (layers.js) -->
+      <div id="refHost">
+      <div id="animaRefBox">
+        <label>Use reference to<select data-s="anima_ref_use">
+          <option value="adapter">Generate from prompt in its style</option>
+          <option value="restyle">Restyle the image in the box</option>
+        </select></label>
+        <div id="arOpts">
+          <label title="What the generated character takes from the reference">Keep<select data-s="anima_ref_keep">
+            <option value="cs" title="Character and its drawing style from the reference">Character + art style</option>
+            <option value="char" data-snap title="Only the character; the drawing style comes from your prompt, model and LoRAs (SnapRef)">Character only</option>
+            <option value="style" data-snap title="Only the art style – line weight, colour palette, lighting and shading – of one or more pictures by the same artist; the character comes from your prompt (SnapRef v2s PRE1)">Art style only</option>
+          </select></label>
+          <label title="How closely the result follows the reference">Likeness<select data-s="anima_ref_likeness">
+            <option value="loose">Loose</option>
+            <option value="balanced">Balanced</option>
+            <option value="close">Close (recommended)</option>
+            <option value="exact">Very close (slower)</option>
+          </select></label>
+          <label title="What several enabled reference pictures are">Several pictures<select data-s="anima_ref_multi">
+            <option value="same">Same character</option>
+            <option value="two">Two characters (left / right)</option>
+          </select></label>
+          <label data-snap title="SnapRef: optional appearance tags of the reference (hair, eyes, outfit) – helps keep small details. No name or artist tags.">Appearance<input type="text" data-s="anima_ref_caption" spellcheck="false" placeholder="optional tags: silver hair, amber eyes"></label>
+          <details class="arfine"><summary>Fine-tune</summary>
+            <label title="Auto: SnapRef when it is installed with its weights, else Anima Ref Adapter v2">Engine<select data-s="anima_ref_engine">
+              <option value="auto">Auto</option><option value="snapref">SnapRef</option><option value="adapter">Anima Ref Adapter v2</option>
+            </select></label>
+            <div class="arsliders">
+              <div class="arslider" data-k="anima_ref_guidance" data-min="0" data-max="6" data-step="0.1" data-off="0" title="Extra push toward the reference at every step, on top of CFG (Ref Adapter: 1 = none, 4.5 trained; SnapRef: off unless set). Higher keeps more detail but over-saturates colours and pulls in the reference's pose.">Ref guidance</div>
+              <div class="arslider" data-k="anima_ref_fidelity" data-min="0.4" data-max="1" data-step="0.05" data-snap title="SnapRef: 1 = keep every detail of the picture, lower = the prompt gets more say. Ignored while Ref guidance is on.">Fidelity</div>
+              <div class="arslider" data-k="anima_ref_end" data-min="0.4" data-max="1" data-step="0.05" title="Share of the steps that get Ref guidance (1 = all). About 0.6 is faster with nearly the same picture.">Guidance until</div>
+              <div class="arslider" data-k="anima_ref_mp" data-min="0.5" data-max="1.5" data-step="0.05" title="Size the reference is read at (megapixels; 1 ≈ 1024 × 1024, smaller pictures are not enlarged). Lower saves VRAM and time; above 1 rarely helps.">Reference MP</div>
+            </div>
+            <div class="note arnow" id="arNow"></div>
+            <details class="arhelp"><summary>How these work – pros and cons</summary>
+              <dl>
+                <dt>Start here</dt>
+                <dd>Leave the sliders on <b>auto</b> (↺) and change <b>Likeness</b> first: it sets the values below for you (the line above shows what is used now). Change one field at a time, with the same seed, so you see what it did.</dd>
+                <dt>Fidelity <span class="muted">(SnapRef)</span></dt>
+                <dd>How much of the reference SnapRef keeps. <b>1</b> = everything it can: the setting the authors' examples use.
+                  <span class="pro">Lower (0.6–0.9):</span> the prompt gets more say – pose, expression, a different outfit you ask for.
+                  <span class="con">Cost:</span> small details (accessories, patterns, eye colour) drift first.
+                  <span class="con">Note:</span> SnapRef ignores Fidelity while Ref guidance is on.</dd>
+                <dt>Ref guidance</dt>
+                <dd>A second push toward the reference at every step, on top of CFG. The sampler compares the step with and without the reference and moves further toward "with".
+                  <span class="pro">Pro:</span> the strongest way to keep the face, hair and outfit when Fidelity 1 is not enough.
+                  <span class="con">Cons:</span> each step runs the model once more (SnapRef about 1.4× the time); past about 4.5 colours over-saturate and the reference's pose and framing leak in. UnstableAI adds the APG correction against the colour burn.
+                  <b>SnapRef:</b> off on auto (only "Very close" turns it on, at 6) and at 0; move the slider to turn it on. <b>Ref Adapter v2:</b> always on – 4.5 is its trained value, 1 = no extra model call; auto = 3 / 4 / 4.5 / 6 by Likeness, and 1 at CFG 1 (Turbo). Sliders stop at 6: beyond it colours burn even with APG.</dd>
+                <dt>Guidance until</dt>
+                <dd>The share of the steps that get Ref guidance (1 = all). The character's shape and colours are settled early; the last steps refine detail.
+                  <span class="pro">Lower (0.6–0.8):</span> faster, and the final steps follow your prompt and LoRAs a bit more.
+                  <span class="con">Cost:</span> fine details of the reference can soften. Only matters while Ref guidance is on.</dd>
+                <dt>Reference MP</dt>
+                <dd>The largest size the reference picture is read at (1 = about 1024 × 1024; smaller pictures are not enlarged).
+                  <span class="pro">Lower (0.5–0.7):</span> less VRAM and time.
+                  <span class="con">Cost:</span> fewer small details to copy. Above 1 rarely helps – the adapters were trained around 1 MP.</dd>
+                <dt>Strength <span class="muted">(under each picture)</span></dt>
+                <dd>How much that one picture counts; 0 switches it off. With several SnapRef pictures it decides which one wins where they differ (e.g. which outfit). Higher is not always better: above about 1.3 the result copies the reference's pose and gets stiff.</dd>
+                <dt>Appearance <span class="muted">(SnapRef)</span></dt>
+                <dd>Optional tags describing the reference (hair, eyes, outfit). It helps SnapRef read small details. Names and artist tags don't help here.</dd>
+                <dt>Keep</dt>
+                <dd><b>Character + art style</b> copies how the picture is drawn too, which is the most consistent choice. <b>Character only</b> (SnapRef) lets your prompt, model and LoRAs set the style. Expect hair colour and shading to change more easily, and strong style prompts can still alter small details.
+                  <b>Art style only</b> (SnapRef v2s PRE1) takes the line weight, colour palette, lighting and shading of the pictures – one or several by the same artist – and none of their characters; prompt the character and scene as usual. <span class="con">Preview:</span> some pictures change palette and lighting more than face construction, and a dark outfit or skin tone can carry over (name colours in the prompt when they matter). Strength is held at 1 or below (above it the pictures' characters come along); the appearance tags are not used.</dd>
+                <dt>When it still drifts</dt>
+                <dd>Remove artist and outfit tags from the prompt, use CFG 4.5 without a Turbo LoRA, and pick a clear, front-facing reference picture. With SnapRef, add a second picture (face close-up + full body), then Likeness "Very close".</dd>
+              </dl>
+            </details>
+          </details>
+          <div class="note warn" id="arWarn"></div>
+        </div>
+        <div id="astPaths">
+          <label>Anima base<input type="text" data-s="ast_base" spellcheck="false" placeholder="full path to anima-base-v1.0.safetensors"></label>
+          <label>VAE<input type="text" data-s="ast_vae" spellcheck="false" placeholder="full path to qwen_image_vae.safetensors"></label>
+          <label>Text encoder<input type="text" data-s="ast_te" spellcheck="false" placeholder="full path to qwen_3_06b_base.safetensors"></label>
+          <label>Style LoRA<input type="text" data-s="ast_lora" spellcheck="false" placeholder="full path to lora84_010788.safetensors"></label>
+        </div>
+      </div>
+      <div id="k2RefBox">
+        <label title="What the reference pictures are for (ComfyUI-Krea2Edit + conradlocke's Krea 2 Identity / General Edit V2 LoRAs; the right LoRA is added for you)">Use reference to<select data-s="krea2_ref_use">
+          <option value="identity">New picture of this person (from the prompt)</option>
+          <option value="scene" data-modes="canvas">Put the person into the box picture</option>
+          <option value="edit" data-modes="canvas">Edit the box picture (prompt = instruction)</option>
+        </select></label>
+        <label title="Where the person's photo sits for the model. Beside: the person can be restaged freely (new pose, framing, scene) – best for new pictures. Aligned: pinned onto the picture's layout, as trained – keeps the photo's framing (face-locked portraits).">Person placement<select data-s="krea2_ref_pos">
+            <option value="beside">Beside – restage freely</option>
+            <option value="aligned">Aligned – keep the framing</option>
+          </select></label>
+        <div class="arslider k2slider" id="k2Boost" title="How hard the result is pulled toward the reference's appearance (0.05 steps). Auto = recommended: 2 for a new picture, 2.5 for a person into the box picture, 4 for edits. Higher = more likeness, less freedom; ↺ goes back to auto.">Strength</div>
+        <label title="Resolution the text encoder sees the pictures at while it reads your prompt. Higher = stronger likeness, lower = the prompt is followed more (try 512 for stubborn scene changes, 1024 for faces).">Grounding<select data-s="krea2_ref_ground">
+            <option value="512">512 – follow the prompt</option>
+            <option value="768">768 (trained)</option>
+            <option value="1024">1024 – more likeness</option>
+          </select></label>
+        <label class="chk" title="Add the Identity Edit V2 LoRA (new picture / into the box) or the General Edit V2 LoRA (edits) at strength 1, unless one is already in the LoRA slots"><input type="checkbox" data-s="krea2_ref_lora"> Add the edit LoRA</label>
+      </div>
+      <div id="mossRefBox">
+        <div class="arslider mossslider" id="mossStrength" data-k="moss_ref_strength" data-min="0" data-max="2" data-def="1"
+          title="How strongly the pictures are read (0.05 steps): 1 = as trained, 0 = off (MOSS-Image alone), up to 2. Below about 0.7 the character drifts; above 1 changes little.">Strength</div>
+        <div class="arslider mossslider" id="mossFidelity" data-k="moss_ref_fidelity" data-min="0" data-max="1" data-def="1"
+          title="1 = as trained: every detail of the picture. Lower gives the prompt more room – 0.5 to 0.75 frees the outfit while the character holds; near 0 the character drifts. Below 1 a run takes about 10% longer.">Fidelity</div>
+        <label title="Which part of each picture is read. The character alone works best: the picture's transparency, else BiRefNet cuts it out (Model Manager › 3D View › BiRefNet), else SnapRef's own matting (needs onnxruntime) or the whole picture.">Background<select data-s="moss_ref_bg">
+            <option value="auto">Leave it out (the character only)</option>
+            <option value="keep">Read the whole picture</option>
+          </select></label>
+        <label class="chk" title="As the adapter was evaluated: skip-layer guidance on block 22 for the negative pass (SkipLayerGuidanceDiTSimple). Only with CFG above 1."><input type="checkbox" data-s="moss_ref_slg"> Skip-layer guidance (block 22, as trained)</label>
+        <button id="mossTrained" class="mini" title="Steps 28, CFG 4, euler / simple, 1024 × 1024 – what SnapRef Moss was evaluated with on MOSS-Image Base">Use the trained settings</button>
+      </div>
+      <div id="h3RefBox" data-modes="canvas">
+        <label class="chk" title="On: what is inside the bounding box is <Picture 1>, the picture being edited, and the references follow as <Picture 2>, <Picture 3> … Off: the box is only where the result goes (an inpaint mask still limits it); the first reference is <Picture 1>, the picture the model works from."><input type="checkbox" data-s="h3_box"> Box picture as &lt;Picture 1&gt;</label>
+        <div class="note" id="h3BoxNote"></div>
+      </div>
+      <div id="rgbaBox">
+        <label class="chk" title="Qwen-Image 2.1 writes a real alpha channel. This adds the model card's trigger sentences around your prompt: 'This is an RGBA image with transparency.' … 'The image has alpha channel and the background is transparent.'"><input type="checkbox" id="rgbaOn" data-s="qwen_rgba"> Transparent background (RGBA)</label>
+      </div>
+      <div id="hsBox" data-modes="canvas">
+        <label class="chk" id="autoRefRow" title="Qwen-Image 2.1: what is inside the bounding box (the visible layers) is sent as image_1 when you press Generate, and your references follow as image_2, image_3 … With no reference switched on this happens automatically. Refer to them in the prompt, e.g. &quot;Change the jacket in image_1 to the one in image_2&quot;."><input type="checkbox" id="autoRefOn" data-s="qwen_autoref"> Bbox as primary image <span id="autoRefNote" class="muted"></span></label>
+        <label class="chk" title="Qwen-Image 2.1 head swap: image_1 = the picture inside the bounding box, image_2 = the first reference below (the head). An inpaint mask limits where the result is blended in."><input type="checkbox" id="hsOn" data-s="headswap"> Head swap</label>
+        <div id="hsFields">
+          <div class="grid2">
+            <label>Swap LoRA<select id="hsLora" data-s="hs_lora"></select></label>
+            <label>Strength<input type="number" data-s="hs_lora_w" min="0" max="2" step="0.05"></label>
+          </div>
+          <div id="hsLoraNote" class="note warn"></div>
+          <label title="Optional few-step LoRA (e.g. Pruna 8-step, Viggle turbo); with it 8 steps are used">Fast LoRA<select id="hsFast" data-s="hs_fast_lora"></select></label>
+          <div class="grid2">
+            <label title="0 = automatic: 8 with a fast LoRA, 25 without">Steps<input type="number" data-s="hs_steps" min="0" max="80" step="1"></label>
+            <label title="Generation size in megapixels (aspect of the box kept, multiple of 32). 2 MP and more keeps more detail.">Size MP<input type="number" data-s="hs_mp" min="0.5" max="4.5" step="0.25"></label>
+          </div>
+          <label class="col">Swap prompt<textarea id="hsPrompt" data-s="hs_prompt" data-aihelp data-hist="headswap" rows="6" spellcheck="false"></textarea></label>
+        </div>
+      </div>
+      <div id="refWarn" class="note warn"></div>
+      <details class="refhints" id="refHints"><summary>Hints</summary><div id="refNote" class="note"></div>
+        <div class="note" id="arTip"></div>
+          <div class="note arprompt" id="arPrompt">Prompt only the <b>scene</b>: framing, pose, expression, place (<i>1girl, solo, cowboy shot, sitting, cafe, smile</i>) – no name, artist or outfit tags. CFG ≈ 4.5, no Turbo LoRA.</div>
+        <div class="note" id="k2Tip"></div>
+        <div class="note" id="mossTip"><b>SnapRef Moss PRE1</b> – one to four pictures of <b>one</b> character (a face close-up
+          and a full body work well together). Prompt only the <b>scene</b>: pose, place, light, camera (<i>1girl, solo, sitting,
+          cafe, looking at viewer, full body</i>) – do not describe the character. This preview brings the picture's <b>drawing
+          style</b> along with the character (no character-only mode yet); for a new outfit lower Fidelity to 0.5–0.75 and name
+          the outfit. Say the pose, or the picture's pose may come along. Two different characters blend into one; hats, hair
+          ties and small faces in full-body shots can drift. Trained on <b>MOSS-Image Base</b> at 28 steps, CFG 4, euler /
+          simple (Use the trained settings); SFT and 4-step models are untested by its author.</div>
+        <div class="note" id="h3Tip"><b>MiniMax H3</b> edits by instruction. With <b>Box picture as &lt;Picture 1&gt;</b> on, the
+          picture inside the box is <b>&lt;Picture 1&gt;</b> (the one being edited) and the references here follow as &lt;Picture 2&gt;,
+          &lt;Picture 3&gt; … – name them in the prompt: <i>"Put the jacket from &lt;Picture 2&gt; on the woman in &lt;Picture 1&gt;"</i>.
+          With it off, or with an empty box, the first reference is &lt;Picture 1&gt; and the box is only where the result goes. Say what must stay the same, or the whole scene may be redrawn;
+          an inpaint mask limits where the result goes back. Strength below 1 keeps more of the box picture (MiniMax H3 only –
+          the fast model always redraws). It works at 4 MP and up, so small boxes are generated larger and scaled back.
+          No negative prompt, CFG 1. Quote any text to write, keep it short, and avoid words like "stunning" or "8k".</div>
+        <div class="note" id="hsHint">image_1 = inside the box (paint an inpaint mask over the head to keep everything else untouched) · image_2 = first reference (the head).</div>
+      </details>
+      <div id="refList"></div>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<dialog id="dlgSettings">
+  <form method="dialog">
+    <h3>Settings</h3>
+    <label>ComfyUI address<input type="text" id="cfgComfy" spellcheck="false"></label>
+    <label>Open the app in<select id="cfgUi">
+      <option value="webview">Stand-alone window (webview)</option>
+      <option value="app">Chromeless Edge / Chrome window</option>
+      <option value="browser">Default browser tab</option>
+      <option value="none">Do not open (server only)</option>
+    </select></label>
+    <label>Browser executable (optional)<input type="text" id="cfgBrowser" spellcheck="false" placeholder="leave empty for the system default"></label>
+    <label>Output folder<input type="text" id="cfgOut" spellcheck="false"></label>
+    <label class="chk"><input type="checkbox" id="cfgSave"> Save every generation (image + .json with prompts, LoRAs, sampler settings)</label>
+    <label class="chk"><input type="checkbox" id="cfgSaveMask"> Also save the mask and the source image</label>
+    <label>External editor<input type="text" id="cfgEditor" spellcheck="false" placeholder="e.g. C:\Program Files\Adobe\Adobe Photoshop 2025\Photoshop.exe – empty: the program .psd files open with"></label>
+    <label>Autosave session every (seconds)<input type="number" id="cfgSession" min="10" max="3600" step="10"></label>
+    <label>Live preview<select id="cfgPreview">
+      <option value="auto">Auto (TAESD if installed, else fast)</option>
+      <option value="taesd">TAESD (better, needs taesd models)</option>
+      <option value="latent2rgb">Fast (latent2rgb)</option>
+      <option value="default">As ComfyUI is started</option>
+      <option value="none">Off</option>
+    </select></label>
+    <p class="note">Window mode and browser take effect the next time you start run.bat.</p>
+    <div class="btnrow right"><button value="cancel">Cancel</button><button id="cfgOk" value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+
+<dialog id="dlgClose">
+  <form method="dialog">
+    <h3 id="closeTitle">Quit UnstableAI?</h3>
+    <p class="note" id="closeText"></p>
+    <div id="closeList"></div>
+    <p class="note" id="closeJob" hidden>A generation is running – it will be cancelled.</p>
+    <div class="btnrow right">
+      <button value="cancel">Cancel</button>
+      <button value="discard" id="closeDiscard">Don't save</button>
+      <button value="save" class="primary" id="closeSave">Save &amp; quit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgName">
+  <form method="dialog">
+    <h3 id="nameTitle">Save project</h3>
+    <label>Name<input type="text" id="nameInput" spellcheck="false" maxlength="80"></label>
+    <p class="note" id="nameNote"></p>
+    <div class="btnrow right"><button value="cancel">Cancel</button><button value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgProjects">
+  <form method="dialog">
+    <h3>Open project</h3>
+    <p class="note" id="projFolder"></p>
+    <div id="projList"></div>
+    <div class="btnrow right"><button value="cancel">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgManager">
+  <header class="mgrhead">
+    <b>Manager</b>
+    <nav id="mgrTabs"><button data-tab="models">Models</button><button data-tab="packs">Node packs</button><button data-tab="workflows" title="Official ComfyUI workflows (MOSS-Image text to image, image edit) installed into ComfyUI">Workflows</button><button data-tab="link">From a link</button><button data-tab="paths" title="Models from another ComfyUI, your own model folders, and model files you add by hand">Folders &amp; files</button><button data-tab="keys">API keys</button></nav>
+    <span id="mgrStatus" class="muted"></span>
+    <button class="mini" id="mgrRefresh" title="Look at ComfyUI's folders again">Refresh</button>
+    <button class="mgrclose" id="mgrClose" title="Close">×</button>
+  </header>
+  <div id="mgrIntro" class="note mgrintro" hidden></div>
+  <div id="mgrBody" class="mgrbody"></div>
+  <div id="mgrDl" class="mgrdls" hidden></div>
+  <footer id="mgrFoot" class="mgrfoot">
+    <label class="chk" title="Show the full-precision (bf16) files too – for GPUs with 24 GB or more"><input type="checkbox" id="mgrAdv"> 24 GB+ options</label>
+    <span id="mgrSum" class="muted"></span>
+    <button id="mgrSelMiss" title="Tick every missing basic file (families marked Not needed are left out)">Select all missing</button>
+    <button id="mgrDlSel" class="primary" disabled>Download selected</button>
+  </footer>
+</dialog>
+
+<dialog id="dlgQueue">
+  <h3>Queue Manager <span id="qSum" class="muted"></span></h3>
+  <div class="qbar">
+    <button type="button" id="qCancelCur" title="Stop the image being generated now; the queue goes on">Cancel current</button>
+    <button type="button" id="qCancelWait" title="Drop all waiting runs">Cancel queued</button>
+    <button type="button" id="qCancelAll" title="Stop the current run and drop the queue">Cancel all</button>
+    <span class="spacer"></span>
+    <button type="button" id="qClear" title="Remove finished runs from this list">Clear finished</button>
+    <button type="button" id="qClose" class="primary">Close</button>
+  </div>
+  <div class="qwrap"><table class="qtable"><thead><tr>
+    <th>#</th><th>Status</th><th>Tab</th><th>Prompt</th><th>Seed</th><th>Size</th><th>Time</th><th></th>
+  </tr></thead><tbody id="qBody"></tbody></table></div>
+  <div id="qEmpty" class="muted qempty">Nothing queued or generated yet. Generate adds runs here.</div>
+</dialog>
+
+<dialog id="dlgPrefs">
+  <form method="dialog">
+    <h3>Preferences</h3>
+    <div class="prefsec">
+      <div class="subhead">Interface</div>
+      <label class="scalerow" title="Size of the whole interface - larger for 4K / 8K screens. Shortcuts: Ctrl + = larger, Ctrl + − smaller, Ctrl + 0 back to 100 %.">Scale
+        <input type="range" id="prefScale" min="50" max="300" step="10"><span id="prefScaleVal">100 %</span></label>
+      <label class="chk"><input type="checkbox" id="prefStartMax"> Open the window maximized</label>
+    </div>
+    <div class="prefsec">
+      <div class="subhead">ComfyUI</div>
+      <label class="col" title="The ComfyUI folder (with main.py), the portable folder (with python_embeded), or a .bat / .exe that starts ComfyUI. UnstableAI starts it when it is not running.">ComfyUI folder or start file
+        <span class="pathrow"><input type="text" id="prefComfyPath" spellcheck="false" placeholder="e.g. G:\ComfyUI_windows_portable"><button type="button" id="prefComfyBrowse" title="Choose the ComfyUI folder">Folder…</button><button type="button" id="prefComfyFile" title="Choose a .bat / .exe that starts ComfyUI">File…</button></span></label>
+      <label class="col" title="Added to ComfyUI's command line, e.g. --lowvram --use-sage-attention">Extra arguments
+        <span class="pathrow"><input type="text" id="prefComfyArgs" spellcheck="false"><button type="button" id="prefComfySetup" title="Open the ComfyUI setup window: find ComfyUI, see the flags it uses and the ones suggested for your PC, tick the ones you want">Setup…</button></span></label>
+      <label class="chk"><input type="checkbox" id="prefComfyAuto"> Start ComfyUI with UnstableAI when it is not running</label>
+      <label class="chk" title="Off: ComfyUI runs without a window; its output goes to logs\comfyui.log and its last line shows on the splash screen."><input type="checkbox" id="prefComfyConsole"> Show ComfyUI's console window</label>
+      <label class="chk" title="ComfyUI's messages (loading, progress, errors) also appear in UnstableAI's own console window – from a ComfyUI it started, or one that was already running (takes effect at the next start)."><input type="checkbox" id="prefComfyMirror"> Show ComfyUI's output in UnstableAI's console</label>
+      <!-- mascot (experimental) --><label class="chk" data-flag="mascot" hidden title="Unstable-chan's backend log (what she sees, accepts, ignores, the server's state) also appears in UnstableAI's console window, in colour. Her own console (File › Unstable-chan console) always has it. Takes effect at once."><input type="checkbox" id="prefMascotEcho"> Show Unstable-chan's output in UnstableAI's console</label>
+      <label class="chk" title="Off: a ComfyUI started by UnstableAI is closed together with it. A ComfyUI you started yourself is never closed."><input type="checkbox" id="prefComfyKeep"> Keep ComfyUI running after UnstableAI closes</label>
+      <div class="btnrow"><button type="button" id="prefComfyStart">Start ComfyUI now</button></div>
+      <div class="note" id="prefComfyNote"></div>
+    </div>
+    <div class="prefsec">
+      <div class="subhead">Memory</div>
+      <label class="chk" title="When you switch to another model, the previous ones stay loaded (in RAM, moved off the GPU when VRAM is needed). Switching back then skips reading the file from disk."><input type="checkbox" id="prefKeepRam"> Keep recently used models in RAM</label>
+      <label>Recent model sets to keep<input type="number" id="prefKeepN" min="1" max="8" step="1" title="How many previously used models (each with its text encoder / VAE) stay loaded besides the current one. Each needs its size in RAM – an SDXL checkpoint about 7 GB, Qwen-Image / FLUX much more."></label>
+      <div class="note" id="prefKeepNote"></div>
+    </div>
+    <div class="subhead">Theme</div>
+    <div class="presetrow">
+      <select id="thPreset" title="Theme presets"></select>
+      <button type="button" id="thSave" title="Save the current colours as a preset">Save as…</button>
+      <button type="button" id="thDelete" title="Delete the selected (own) preset">Delete</button>
+    </div>
+    <div id="thVars"></div>
+    <div class="grid2">
+      <label title="Bahnschrift comes with Windows 10 / 11. Where it is missing, the interface uses Barlow if you downloaded it (a free look-alike), else Segoe UI.">Interface font<select id="thUiFont"><option value="bahnschrift">Bahnschrift</option><option value="system">Segoe UI (system)</option></select></label>
+      <label>Font size<input type="number" id="thFont" min="11" max="18" step="0.5"></label>
+      <label>Corners<input type="number" id="thRadius" min="0" max="12" step="1"></label>
+      <div class="note thfont"><span id="thFontNote"></span> <button type="button" class="mini" id="thFontGet" hidden>Download Barlow</button></div>
+    </div>
+    <p class="note">Changes apply immediately and are kept for the next start.</p>
+    <div class="btnrow right">
+      <button type="button" id="thExport" title="Download the current theme as a .json file">Export…</button>
+      <button type="button" id="thImport" title="Load a theme .json file">Import…</button>
+      <button type="button" id="thDefault">Restore default</button>
+      <button value="ok" class="primary">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="lineFly" class="flyout" hidden>
+  <button data-kind="line"><svg viewBox="0 0 24 24"><path d="M4.4 21 3 19.6 19.6 3 21 4.4z"/></svg><span><b>Line</b><small>Drag from start to end · Shift: 45° steps</small></span></button>
+  <button data-kind="curve"><svg viewBox="0 0 24 24"><path d="M3 20c2-9 7-14 18-16l.3 2C11.6 7.8 7.4 12.2 5 20.5z"/></svg><span><b>Curve</b><small>Drag the ends, then move to bend and click to place</small></span></button>
+</div>
+<div id="stopped" hidden><div><h2>UnstableAI has stopped</h2><p>You can close this window now.</p></div></div>
+
+<dialog id="dlgImage">
+  <div class="viewhead"><span id="viewTitle"></span><span class="spacer"></span><button id="viewClose" title="Close (Esc)">Close</button></div>
+  <div class="viewbody"><img id="viewImg" alt=""></div>
+</dialog>
+
+<dialog id="dlgPreset">
+  <form method="dialog">
+    <h3>Save model set</h3>
+    <label>Name<input type="text" id="presetName" spellcheck="false" maxlength="60"></label>
+    <label class="chk"><input type="checkbox" id="presetSampling" checked> Include steps, CFG, sampler, scheduler and advanced values</label>
+    <label class="chk"><input type="checkbox" id="presetLoras"> Include the LoRA slots</label>
+    <p class="note" id="presetSummary"></p>
+    <div class="btnrow right"><button value="cancel">Cancel</button><button value="ok" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<input type="file" id="fileImage" accept="image/*" hidden>
+<input type="file" id="filePsd" accept=".psd" hidden>
+<input type="file" id="fileRef" accept="image/*" multiple hidden>
+<input type="file" id="fileDream" accept="image/*" multiple hidden>
+<input type="file" id="fileRsRef" accept="image/*" multiple hidden>
+<input type="file" id="v3File" accept="image/*" hidden>
+<input type="file" id="fileUp" accept="image/*" hidden>
+<input type="file" id="fileMeta" accept="image/png" hidden>
+<input type="file" id="fileTheme" accept=".json,application/json" hidden>
+
+<script src="js/core.js?v=20261211a"></script>
+<script src="js/theme.js?v=20261126a"></script>
+<script src="js/tabs.js?v=20261210a"></script>
+<script src="js/layers.js?v=20261211a"></script>
+<script src="js/canvas.js?v=20261211a"></script>
+<script src="js/panels.js?v=20261211a"></script>
+<script src="js/generate.js?v=20261210a"></script>
+<script src="js/files.js?v=20261202h"></script>
+<script src="js/layerops.js?v=20261202h"></script>
+<script src="js/projects.js?v=20261210a"></script>
+<script src="js/chrome.js?v=20261215b"></script>
+<script src="js/rollouts.js?v=20261122r"></script>
+<script src="js/gallery.js?v=20261130a"></script>
+<script src="js/upscale.js?v=20261209e"></script>
+<script src="js/view3d.js?v=20261203a"></script>
+<script src="js/restore.js?v=20261126e"></script>
+<script src="js/dream.js?v=20261130a"></script>
+<script src="js/adjust.js?v=20261122r"></script>
+<script src="js/bgfix.js?v=20261122r"></script>
+<script src="js/ui.js?v=20261122r"></script>
+<script src="js/pboxes.js?v=20261210a"></script>
+<script src="js/numbers.js?v=20261122r"></script>
+<script src="js/prompthelp.js?v=20261122r"></script>
+<script src="js/prompthist.js?v=20261201a"></script>
+<script src="js/workspace.js?v=20261122r"></script>
+<script src="js/fit.js?v=20261122r"></script>
+<script src="js/manager.js?v=20261211a"></script>
+<script src="js/colorpick.js?v=20261122r"></script>
+<script src="js/queue.js?v=20261122r"></script>
+<script src="js/nodes.js?v=20261122r"></script>
+<script src="js/dreamdebug.js?v=20261130a"></script>
+<script src="js/main.js?v=20261211a"></script>
+<script src="js/mascot.js?v=20261211a"></script><!-- mascot (experimental) -->
+</body>
+</html>

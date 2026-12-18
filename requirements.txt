@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn>=0.29
+requests>=2.31
+websocket-client>=1.7
+pillow>=10.0
+numpy>=1.26

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UnstableAI</title>
+<link rel="icon" href="img/uai_icon.ico">
+<link rel="stylesheet" href="css/style.css?v=20261120i">
+<style>
+  body { display: flex; flex-direction: column; }
+  #topbar { min-height: 40px; }
+  .setup { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 8px; }
+  .setup::-webkit-scrollbar { width: 10px; }
+  .setup::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 30%, var(--panel)); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+  h1 { font-size: 17px; margin: 0 0 4px; font-weight: 600; }
+  .lead { color: var(--muted); margin: 0 0 12px; }
+  .pathrow { display: flex; gap: 6px; }
+  .pathrow input { flex: 1; min-width: 0; background: var(--input); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; user-select: text; }
+  .pathrow input:focus { outline: none; border-color: var(--accent); }
+  .found { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; }
+  .found button { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+  #status { margin: 10px 0 4px; padding: 8px 10px; border-radius: var(--radius); background: var(--deep); color: var(--muted); }
+  #status.ok { border-left: 3px solid var(--ok); }
+  #status.bad { border-left: 3px solid var(--danger); color: var(--text); }
+  #status:empty { display: none; }
+  #status b { color: var(--text); font-weight: 600; }
+  .grp { margin: 12px 0 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .grp > header { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  .grp > header b { font-weight: 600; }
+  .grp > header span { color: var(--muted); font-size: 11.5px; }
+  .flag { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; column-gap: 8px; padding: 5px 10px; cursor: pointer; }
+  .flag + .flag { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .flag:hover { background: var(--panel-hi); }
+  .flag input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  .flag .nm { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .flag code { font: 11.5px Consolas, monospace; color: var(--muted); }
+  .flag .hp { grid-column: 2 / 4; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .flag .val { width: 74px; background: var(--input); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 6px; }
+  .tag { font-size: 10.5px; padding: 0 6px; border-radius: 8px; border: 1px solid; white-space: nowrap; }
+  .tag.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
+  .tag.sug { color: var(--accent); border-color: var(--accent-line); }
+  .flag.sugg { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .preview { margin: 12px 0 4px; font-size: 12px; color: var(--muted); }
+  .preview code { font: 12px Consolas, monospace; color: var(--text); background: var(--deep); padding: 2px 6px; border-radius: 3px; user-select: text; }
+  footer.btns { display: flex; align-items: center; gap: 8px; padding: 10px 20px 14px; border-top: 1px solid var(--border); background: var(--header); }
+  footer.btns .chk { margin-right: auto; display: flex; align-items: center; gap: 6px; }
+  footer.btns .chk input { accent-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-line); font-weight: 600; padding: 6px 16px; }
+  button.primary:hover { background: var(--accent-hi); }
+  button.primary:disabled { opacity: .45; cursor: default; }
+  body.newmode #status, body.newmode #flags, body.newmode #preview { display: none; }
+  body.newmode #save { pointer-events: none; opacity: .45; }
+  .choice { display: grid; gap: 6px; margin-bottom: 4px; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+  .opt:has(input:checked) { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+  .opt input { accent-color: var(--accent); margin-top: 3px; }
+  .opt .muted { font-size: 12px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--input); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  #instLog { max-height: 150px; overflow: auto; font: 11px Consolas, monospace; color: var(--muted); white-space: pre-wrap; margin: 6px 0 0; background: var(--deep); padding: 6px 8px; border-radius: 4px; }
+  #instLog:empty { display: none; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--muted); border-right-color: transparent; border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+.otherm { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.07); }
+.otherm .pathrow { margin-top: 5px; }
+.okline { color: #8fcf8f; font-size: 12px; margin-top: 5px; }
+.warnline { color: #e0a85e; font-size: 12px; margin-top: 5px; }
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="dragzone pywebview-drag-region"></div>
+  <div class="apptitle"><span class="tu">Unstable</span><span class="ta">AI</span></div>
+  <span style="margin-left:auto"></span>
+  <div class="winctl">
+    <button id="winMin" class="wbtn" title="Minimise"><svg viewBox="0 0 12 12"><path d="M1 6.5h10v1H1z"/></svg></button>
+    <button id="winClose" class="closebtn" title="Close (UnstableAI opens without changing anything)"><svg viewBox="0 0 12 12"><path d="M2.2 1.5 6 5.3l3.8-3.8.7.7L6.7 6l3.8 3.8-.7.7L6 6.7l-3.8 3.8-.7-.7L5.3 6 1.5 2.2z"/></svg></button>
+  </div>
+</header>
+
+<main class="setup">
+  <h1>ComfyUI for UnstableAI</h1>
+  <p class="lead">UnstableAI uses ComfyUI to generate and starts it for you. Use the ComfyUI you have, or let UnstableAI install its own.</p>
+  <div class="choice">
+    <label class="opt" id="optUse"><input type="radio" name="how" value="use" checked>
+      <span><b>Use my ComfyUI</b><br><span class="muted">Hook into an existing ComfyUI: its models, nodes and settings stay as they are.</span></span></label>
+    <label class="opt" id="optNew"><input type="radio" name="how" value="new">
+      <span><b>Install a separate ComfyUI for UnstableAI</b><br><span class="muted">The official portable ComfyUI for NVIDIA GPUs, with the node packs UnstableAI uses. About 2 GB to download, ~12 GB on disk (models come on top).</span></span></label>
+  </div>
+  <div id="newBox" hidden>
+    <div class="pathrow">
+      <input id="target" spellcheck="false" placeholder="Folder for the new ComfyUI">
+      <button id="targetBrowse">Browse…</button>
+      <button id="install" class="primary">Install</button>
+    </div>
+    <div class="muted" id="targetInfo" style="font-size:12px;margin-top:5px"></div>
+    <div class="otherm">
+      <label class="chk" title="The new ComfyUI also reads the models of a ComfyUI you already have – nothing is copied"><input type="checkbox" id="useOther"> Also use the models of my other ComfyUI</label>
+      <div class="pathrow" id="otherRow">
+        <input id="otherPath" spellcheck="false" placeholder="e.g. C:\ComfyUI_windows_portable (or its models folder)">
+        <button id="otherBrowse">Browse…</button>
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:3px">More folders per type (LoRAs, diffusion models, text encoders, VAE, ControlNets) – later in File › Model Manager › Folders &amp; files.</div>
+    </div>
+    <div id="instBox" hidden>
+      <div id="instStep" style="margin-top:10px"></div>
+      <div class="bar"><i id="instBar"></i></div>
+      <pre id="instLog"></pre>
+    </div>
+  </div>
+  <div id="useBox">
+  <p class="lead" style="margin-top:12px">Pick the ComfyUI folder (the one with <code>main.py</code>) or the portable folder with <code>python_embeded</code> and <code>ComfyUI</code> inside.</p>
+  <div class="pathrow">
+    <input id="path" placeholder="e.g. C:\ComfyUI_windows_portable" spellcheck="false">
+    <button id="browse">Browse…</button>
+    <button id="detect">Detect</button>
+  </div>
+  <div class="found" id="found"></div>
+  </div>
+  <div id="status"></div>
+  <div id="flags"></div>
+  <div class="preview" id="preview"></div>
+</main>
+
+<footer class="btns">
+  <label class="chk" title="Start ComfyUI with UnstableAI when it is not running yet"><input type="checkbox" id="autostart" checked> Start ComfyUI with UnstableAI</label>
+  <button id="skip" title="Open UnstableAI without a ComfyUI folder (set it later in Preferences › ComfyUI)">Skip for now</button>
+  <button id="save" class="primary" disabled>Save and continue</button>
+</footer>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const el = (t, a, ...kids) => { const e = document.createElement(t); for (const k in a || {}) { if (k === 'class') e.className = a[k]; else if (k.startsWith('on')) e.addEventListener(k.slice(2), a[k]); else e.setAttribute(k, a[k]); } for (const c of kids) if (c != null) e.append(c); return e; };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.detail || r.statusText);
+  return j;
+}
+const pw = () => window.pywebview && window.pywebview.api;
+let info = null, det = null, seq = 0;
+
+/* ---------- flags ---------- */
+function renderFlags() {
+  const box = $('#flags'); box.textContent = '';
+  if (!det || !det.ok) { preview(); return; }
+  for (const g of det.groups) {
+    const head = el('header', null, el('b', null, g.title), g.note ? el('span', null, g.note) : null);
+    const sec = el('section', { class: 'grp' }, head);
+    for (const f of g.flags) {
+      const cb = el('input', { type: 'checkbox' }); cb.checked = !!f.sel;
+      const tags = [];
+      if (f.on) tags.push(el('span', { class: 'tag on', title: 'ComfyUI is already started with this' }, 'in use'));
+      if (f.suggested) tags.push(el('span', { class: 'tag sug', title: f.reason }, 'suggested'));
+      const val = f.takes_value ? el('input', { class: 'val', value: f.value || '', title: 'Value', spellcheck: 'false' }) : el('span');
+      if (f.takes_value) {
+        val.addEventListener('click', e => e.stopPropagation());
+        val.addEventListener('input', () => { f.value = val.value.trim(); preview(); });
+      }
+      const row = el('label', { class: 'flag' + (f.suggested && !f.on ? ' sugg' : ''), title: f.help },
+        cb, el('div', { class: 'nm' }, el('span', null, f.label), el('code', null, f.flag), ...tags), val,
+        el('div', { class: 'hp' }, f.suggested ? `Suggested: ${f.reason}. ${f.help}` : f.help));
+      cb.addEventListener('change', () => {
+        f.sel = cb.checked;
+        // one attention type / one VRAM mode at a time
+        if (cb.checked && g.exclusive && f.flag !== '--disable-xformers')
+          for (const o of g.flags) if (o !== f && o.flag !== '--disable-xformers' && o.sel) o.sel = false;
+        renderFlags();
+      });
+      sec.append(row);
+    }
+    box.append(sec);
+  }
+  if (det.other.length) {
+    const sec = el('section', { class: 'grp' }, el('header', null, el('b', null, 'Other flags in use'), el('span', null, 'kept as they are')));
+    for (const f of det.other) {
+      const cb = el('input', { type: 'checkbox' }); cb.checked = f.sel !== false;
+      cb.addEventListener('change', () => { f.sel = cb.checked; preview(); });
+      sec.append(el('label', { class: 'flag', title: f.help || '' }, cb, el('div', { class: 'nm' }, el('code', null, f.flag + (f.value ? ' ' + f.value : '')), el('span', { class: 'tag on' }, 'in use')), el('span'), f.help ? el('div', { class: 'hp' }, f.help) : null));
+    }
+    box.append(sec);
+  }
+  preview();
+}
+function chosen() {
+  if (!det || !det.ok) return [];
+  const out = [];
+  for (const g of det.groups) for (const f of g.flags) if (f.sel) out.push({ flag: f.flag, value: f.takes_value ? f.value : '' });
+  for (const f of det.other) if (f.sel !== false) out.push({ flag: f.flag, value: f.value });
+  return out;
+}
+const quote = v => /\s/.test(v) ? `"${v}"` : v;
+function preview() {
+  const fl = chosen();
+  $('#preview').textContent = '';
+  if (det && det.ok) $('#preview').append('ComfyUI starts with: ', el('code', null, fl.length ? fl.map(f => f.flag + (f.value ? ' ' + quote(f.value) : '')).join(' ') : '(no extra flags)'));
+  $('#save').disabled = !(det && det.ok);
+}
+
+/* ---------- detection ---------- */
+async function detect() {
+  const p = $('#path').value.trim(), my = ++seq;
+  if (!p) { det = null; $('#status').className = ''; $('#status').textContent = ''; renderFlags(); return; }
+  $('#status').className = ''; $('#status').innerHTML = '<span class="spin"></span>Looking for ComfyUI, its Python packages and its launch flags…';
+  try {
+    const r = await api('/api/setup/detect', { path: p });
+    if (my !== seq) return;
+    det = r;
+    if (!r.ok) { $('#status').className = 'bad'; $('#status').textContent = r.error; renderFlags(); return; }
+    for (const g of r.groups) for (const f of g.flags) f.sel = f.on;     // what it uses now stays on; suggestions are yours to tick
+    $('#path').value = r.path;
+    const pk = Object.entries(r.packages || {}).filter(([, v]) => v).map(([k]) => k);
+    const s = $('#status'); s.className = 'ok'; s.textContent = '';
+    s.append(el('b', null, 'ComfyUI found'), ` in ${r.path}`, el('br'),
+      r.gpu ? `GPU: ${r.gpu.name ? r.gpu.name + ' · ' : ''}${r.gpu.vram_gb} GB` : 'GPU: not detected', ' · ',
+      `extra packages: ${pk.length ? pk.join(', ') : 'none of sageattention / flash-attn / xformers'}`, el('br'),
+      r.sources.length ? `Flags in use read from ${r.sources.join(', ')}.` : 'No launch flags found – ComfyUI\'s defaults are used.',
+      r.known ? ` This ComfyUI knows ${r.known} flags; only those are offered.` : '');
+    renderFlags();
+  } catch (e) {
+    if (my !== seq) return;
+    det = null; $('#status').className = 'bad'; $('#status').textContent = e.message; renderFlags();
+  }
+}
+
+async function init() {
+  try { info = await api('/api/setup/info'); } catch (e) { info = { candidates: [] }; }
+  $('#autostart').checked = info.autostart !== false;
+  if (info.frameless === false) $('#topbar').style.display = 'none';   // the desktop draws the title bar
+  if (info.windows === false) {        // Linux: the portable ComfyUI is Windows-only - use the one you installed
+    $('#optNew').style.display = 'none';
+    document.querySelector('.lead').innerHTML = 'UnstableAI uses ComfyUI to generate and starts it for you. Pick the ComfyUI you installed '
+      + '(<a style="color:var(--accent)" href="https://github.com/comfyanonymous/ComfyUI#manual-install-windows-linux" target="_blank">how to install it on Linux</a>).';
+    $('#path').placeholder = 'e.g. ' + '~/ComfyUI';
+    $('#otherPath').placeholder = 'e.g. ~/ComfyUI (or its models folder)';
+  }
+  const f = $('#found'); f.textContent = '';
+  if (info.candidates && info.candidates.length) {
+    f.append(el('span', { class: 'muted', style: 'font-size:12px;align-self:center' }, 'Found:'));
+    for (const c of info.candidates) f.append(el('button', { title: 'Use this ComfyUI', onclick: () => { $('#path').value = c; detect(); } }, c));
+  }
+  if (!info.path && info.own && info.own.found && info.windows !== false) {     // installed before: offer to use / repair it, no new download
+    document.querySelector('input[name=how][value=new]').checked = true; showMode(); return;
+  }
+  $('#path').value = info.path || (info.candidates || [])[0] || '';
+  if ($('#path').value) detect();
+  else if (!(info.candidates || []).length && info.windows !== false) { document.querySelector('input[name=how][value=new]').checked = true; showMode(); }   // nothing found: offer the install
+  else $('#path').focus();
+}
+
+/* ---------- separate ComfyUI ---------- */
+let instTask = null, installed = false;
+async function showMode() {
+  const how = document.querySelector('input[name=how]:checked').value;
+  $('#newBox').hidden = how !== 'new';
+  $('#useBox').hidden = how !== 'use';
+  document.body.classList.toggle('newmode', how === 'new' && !installed);   // flags come after the install
+  if (how === 'new' && !$('#otherPath').value && info && (info.candidates || []).length) {
+    $('#otherPath').value = info.candidates[0]; $('#useOther').checked = true;
+  }
+  otherSync();
+  if (how === 'new' && !$('#target').value) {
+    try {
+      const d = await api('/api/install/defaults');
+      $('#target').value = d.target;
+      freeNote = (d.free_gb != null ? `${d.free_gb.toFixed(0)} GB free on that drive. ` : '') + (d.windows ? '' : 'The portable ComfyUI is for Windows.');
+      showExisting(d.existing);
+    } catch (e) { /* */ }
+  }
+}
+/* a ComfyUI for UnstableAI may already be in that folder (an earlier install): use it, or repair it */
+let freeNote = '';
+function showExisting(x) {
+  const info = $('#targetInfo'), btn = $('#install');
+  info.textContent = ''; info.className = 'muted';
+  if (installed) return;
+  if (!x || !x.found) { btn.textContent = 'Install'; info.textContent = freeNote; return; }
+  if (x.complete) {
+    btn.textContent = 'Use it';
+    info.className = 'okline';
+    info.textContent = `✓ ComfyUI is already installed here (${x.path}) with everything basic – nothing will be downloaded.`;
+  } else {
+    btn.textContent = x.core_ok ? 'Repair' : 'Repair (unpack again)';
+    info.className = 'warnline';
+    info.textContent = `ComfyUI found here (${x.path}), but missing: ${x.missing.map(m => m.label).join(', ')}. ` +
+      (x.core_ok ? 'Repair adds only that.' : 'Repair downloads ComfyUI again and unpacks it over the old one – models, outputs and custom nodes stay.');
+  }
+}
+let checkSeq = 0;
+async function checkTarget() {
+  const target = $('#target').value.trim(), n = ++checkSeq;
+  if (!target) return showExisting(null);
+  try { const x = await api('/api/install/check', { target }); if (n === checkSeq) showExisting(x); } catch (e) { /* */ }
+}
+$('#target').addEventListener('change', checkTarget);
+$('#target').addEventListener('keydown', e => { if (e.key === 'Enter') checkTarget(); });
+for (const r of document.querySelectorAll('input[name=how]')) r.addEventListener('change', showMode);
+const otherSync = () => { $('#otherRow').style.display = $('#useOther').checked ? '' : 'none'; };
+$('#useOther').addEventListener('change', otherSync);
+$('#otherBrowse').addEventListener('click', async () => {
+  try { const r = await api('/api/dialog', { mode: 'folder', title: 'Your other ComfyUI (or its models folder)' }); if (r.path) $('#otherPath').value = r.path.replace(/\//g, '\\'); } catch (e) { /* */ }
+});
+$('#targetBrowse').addEventListener('click', async () => {
+  try { const r = await api('/api/dialog', { mode: 'folder', title: 'Folder for the new ComfyUI' }); if (r.path) { $('#target').value = r.path.replace(/\//g, '\\'); checkTarget(); } } catch (e) { /* */ }
+});
+$('#install').addEventListener('click', async () => {
+  const target = $('#target').value.trim();
+  if (!target) return;
+  $('#install').disabled = true; $('#instBox').hidden = false; $('#instStep').textContent = 'Starting…';
+  try { instTask = (await api('/api/install/comfy', { target })).task; pollInstall(); }
+  catch (e) { $('#instStep').textContent = e.message; $('#install').disabled = false; }
+});
+async function pollInstall() {
+  let t;
+  try { t = await api('/api/install/' + instTask); } catch (e) { setTimeout(pollInstall, 1500); return; }
+  $('#instStep').textContent = t.state === 'failed' ? 'Failed: ' + t.error : t.step || '…';
+  $('#instBar').style.width = t.progress != null ? (t.progress * 100).toFixed(1) + '%' : '100%';
+  $('#instBar').style.opacity = t.progress != null ? 1 : .35;
+  $('#instLog').textContent = (t.log || []).slice(-12).join('\n');
+  if (t.state === 'running') { setTimeout(pollInstall, 800); return; }
+  $('#install').disabled = false;
+  if (t.state === 'done' && t.result && t.result.path) {        // now the same as "use my ComfyUI": read its flags
+    $('#path').value = t.result.path;
+    installed = true; document.body.classList.remove('newmode');
+    $('#install').textContent = t.result.reused ? 'In use ✓' : t.result.repaired ? 'Repaired ✓' : 'Installed ✓'; $('#install').disabled = true;
+    $('#targetInfo').textContent = ''; $('#instBox').hidden = !!t.result.reused;
+    detect();
+  }
+}
+
+$('#path').addEventListener('keydown', e => { if (e.key === 'Enter') detect(); });
+$('#path').addEventListener('change', detect);
+$('#detect').addEventListener('click', detect);
+$('#browse').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/dialog', { mode: 'folder', title: 'Choose the ComfyUI folder' });
+    if (r.path) { $('#path').value = r.path.replace(/\//g, '\\'); detect(); }
+  } catch (e) { $('#status').className = 'bad'; $('#status').textContent = e.message; }
+});
+async function finish(save) {
+  if (save) {
+    $('#save').disabled = true;
+    const other = installed && $('#useOther').checked ? $('#otherPath').value.trim() : '';
+    try { await api('/api/setup/save', { path: det.path, flags: chosen(), autostart: $('#autostart').checked, model_root: other }); }
+    catch (e) { $('#status').className = 'bad'; $('#status').textContent = e.message; $('#save').disabled = false; return; }
+  }
+  if (pw()) pw().done(save); else window.close();
+}
+$('#save').addEventListener('click', () => finish(true));
+$('#skip').addEventListener('click', () => finish(false));
+$('#winClose').addEventListener('click', () => finish(false));
+$('#winMin').addEventListener('click', () => pw() && pw().minimize());
+// Linux: the title bar hands the drag to the window manager (pywebview's own dragging can't move windows on Wayland)
+(async function nativeDrag() {
+  if (!pw()) { window.addEventListener('pywebviewready', nativeDrag, { once: true }); return; }
+  let ok = false; try { ok = pw().native_drag && await pw().native_drag(); } catch (e) { /* older app */ }
+  if (!ok) return;
+  const z = document.querySelector('#topbar .dragzone');
+  z.classList.remove('pywebview-drag-region');
+  let press = null;
+  z.addEventListener('mousedown', e => { press = e.button === 0 ? { x: e.screenX, y: e.screenY } : null; });
+  window.addEventListener('mousemove', e => {
+    if (!press) return;
+    if (!(e.buttons & 1)) { press = null; return; }
+    if (Math.abs(e.screenX - press.x) + Math.abs(e.screenY - press.y) < 4) return;
+    press = null; pw().start_move();
+  });
+  window.addEventListener('mouseup', () => { press = null; });
+})();
+document.addEventListener('keydown', e => { if (e.key === 'Escape') finish(false); });
+init();
+</script>
+</body>
+</html>
