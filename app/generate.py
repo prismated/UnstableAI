@@ -902,19 +902,99 @@ def editor_settings(s):
     return {k: v for k, v in (s or {}).items() if not str(k).startswith("ast_")}
 
 
-def png_info(meta, graph, comfy):
+# ---- what goes INTO a shared picture ----------------------------------------------------------------------
+# Pictures travel (forums, Discord, Civitai). The full record stays in the .json next to the picture; the PNG
+# itself carries only what describes the generation - prompts, settings, model / LoRA names - and never a file
+# path or a file name of another picture: those would show the Windows user name and private file names.
+_TEXT_KEYS = {"positive", "negative", "prompt", "positive_template", "text", "desc", "description", "instruction"}
+_PATH_KEYS = {"file", "files", "path", "paths", "export_file", "comfy_file", "image_path", "json_path", "psd_path",
+              "project", "project_path", "source_file", "dir", "folder", "output_dir", "sidecar"}
+_PATH_SUFFIXES = ("_path", "_paths", "_dir", "_file", "_files", "_folder")
+_PICTURE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".psd", ".exr", ".heic", ".avif",
+                ".mp4", ".webm", ".mov", ".glb", ".ply", ".obj", ".spz", ".splat", ".ksplat", ".uai")
+_ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/]|file:)", re.I)
+
+
+META_KEY = "UnstableAI"          # the PNG text chunk with this app's settings
+OLD_META_KEYS = ("aiui",)        # what older versions wrote - still read
+
+
+def read_meta_text(text):
+    """This app's settings block from a picture's text chunks (the current name or an older one), or None."""
+    for k in (META_KEY,) + OLD_META_KEYS:
+        if (text or {}).get(k):
+            return text[k]
+    return None
+
+
+def _private(v):
+    """A file path, a picture's file name or embedded picture data."""
+    if not isinstance(v, str):
+        return False
+    t = v.strip()
+    low = t.lower().replace("\\", "/")
+    return bool(t) and (low.startswith("data:") or bool(_ABS_PATH.match(t)) or "/users/" in low or "/home/" in low
+                        or low.endswith(_PICTURE_EXT))
+
+
+def public_meta(meta, sidecar=None):
+    """The settings record as written into the picture: everything but paths, picture names and picture data.
+    sidecar: where the full record is, relative to the outputs folder (e.g. "2026-12-20/101530_42_ab12.json")."""
+    def clean(v, key=""):
+        if isinstance(v, dict):
+            out = {}
+            for k, x in v.items():
+                k_ = str(k)
+                if k_ in _PATH_KEYS or k_.endswith(_PATH_SUFFIXES):
+                    continue
+                if k_ not in _TEXT_KEYS and _private(x):
+                    continue
+                out[k] = clean(x, k_)
+            return out
+        if isinstance(v, list):
+            return [clean(x, key) for x in v if key in _TEXT_KEYS or not _private(x)]
+        return v
+    out = clean(meta or {})
+    if sidecar:
+        out["sidecar"] = str(sidecar).replace("\\", "/")
+    return out
+
+
+def public_graph(graph):
+    """The ComfyUI prompt as written into the picture: string inputs that are paths emptied. Picture names that
+    UnstableAI itself uploaded to ComfyUI (input/UnstableAI/<job>_ref0.png ...) stay - they name nothing of yours."""
+    out = {}
+    for nid, node in (graph or {}).items():
+        if not isinstance(node, dict):
+            out[nid] = node
+            continue
+        ins = {}
+        for k, v in (node.get("inputs") or {}).items():
+            if isinstance(v, str) and _private(v) and not (v.startswith(("UnstableAI/", "aiui/")) and ".." not in v):
+                v = ""
+            ins[k] = v
+        n = dict(node, inputs=ins)
+        n.pop("_meta_path", None)
+        out[nid] = n
+    return out
+
+
+def png_info(meta, graph, comfy, sidecar=None):
     """PNG text chunks: 'prompt' + 'workflow' as ComfyUI writes them (drag the file into ComfyUI to load the
-    workflow), 'aiui' with this app's settings, 'parameters' in A1111 style."""
+    workflow), 'UnstableAI' with this app's settings, 'parameters' in A1111 style - all without file paths
+    (public_meta / public_graph); the full record is the .json next to the picture ('sidecar' points to it)."""
     info = PngInfo()
-    info.add_text("aiui", json.dumps(meta))
+    pub = public_meta(meta, sidecar)
+    info.add_text(META_KEY, json.dumps(pub))
     try:
-        info.add_text("parameters", a1111_text(meta))
+        info.add_text("parameters", a1111_text(pub))
     except Exception:  # noqa: BLE001  (upscale metadata has no full prompt set)
         pass
     if graph:
-        info.add_text("prompt", json.dumps(graph))
+        g = public_graph(graph)
+        info.add_text("prompt", json.dumps(g))
         try:
-            info.add_text("workflow", json.dumps(workflows.to_ui(graph, comfy)))
+            info.add_text("workflow", json.dumps(workflows.to_ui(g, comfy)))
         except Exception:  # noqa: BLE001
             pass
     return info
@@ -997,7 +1077,7 @@ def _deliver(job, comfy, cfg, files, meta_base, box, seed, comp_mask=None, init_
             meta = dict(meta_base, seed=seed)
             if out_dir is not None:
                 base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}" + (f"_{i:02d}" if i else "")
-                merged.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy))
+                merged.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.name}/{base}.json"))
                 (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
                 if cfg.get("save_init_and_mask", True) and i == 0 and not job.images:   # once per series
                     if comp_mask is not None:
@@ -1023,7 +1103,10 @@ def _rescue(job, out_dir, stamp, seed, i, raw, meta_base, err):
     try:
         if out_dir is not None:
             base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}" + (f"_{i:02d}" if i else "") + "_unprocessed"
-            (out_dir / f"{base}.png").write_bytes(raw)
+            try:        # ComfyUI's own PNG carries its full prompt: write it again with the public record only
+                Image.open(io.BytesIO(raw)).save(out_dir / f"{base}.png", pnginfo=png_info(meta, None, None, f"{out_dir.name}/{base}.json"))
+            except Exception:  # noqa: BLE001
+                (out_dir / f"{base}.png").write_bytes(raw)
             (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
             meta["file"] = str(out_dir / f"{base}.png")
     except Exception:  # noqa: BLE001
@@ -1746,7 +1829,7 @@ def _save_pil(job, comfy, cfg, img, meta, seed, graph):
         out_dir = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
         out_dir.mkdir(parents=True, exist_ok=True)
         base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}"
-        img.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy))
+        img.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.name}/{base}.json"))
         (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         meta["file"] = str(out_dir / f"{base}.png")
     buf = io.BytesIO()

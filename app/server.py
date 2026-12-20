@@ -81,7 +81,8 @@ def create_app(cfg):
     def get_config():
         # developer flags ("dream", "dreamdebug", "mascot"): read fresh, so editing config.json + reloading the page is enough
         return {"config": _public({k: v for k, v in cfg.items() if k not in config.DEV_FLAGS}),
-                "dev": {k: config.dev_flag(k) for k in config.DEV_FLAGS}, "output_dir": str(config.output_dir(cfg))}
+                "dev": {k: config.dev_flag(k) for k in config.DEV_FLAGS}, "output_dir": str(config.output_dir(cfg)),
+                "version": config.VERSION}
 
     @app.post("/api/config")
     async def set_config(request: Request):
@@ -458,15 +459,17 @@ def create_app(cfg):
         meta = dict(b.get("meta") or {}, app="UnstableAI", layer=b.get("name"))
         from PIL.PngImagePlugin import PngInfo
         info = PngInfo()
-        info.add_text("aiui", json.dumps(meta))
+        pub = generate.public_meta(meta, f"{d.name}/{f.stem}.json")    # no paths / picture names in the PNG
+        info.add_text(generate.META_KEY, json.dumps(pub))
         if meta.get("positive") is not None and meta.get("seed") is not None:
             try:
                 info.add_text("parameters", generate.a1111_text(dict({"loras": [], "negative": "", "steps": "", "sampler": "",
                                                                        "scheduler": "", "cfg": "", "model": "", "denoise": "",
-                                                                       "generation_size": {"w": img.width, "h": img.height}}, **meta)))
+                                                                       "generation_size": {"w": img.width, "h": img.height}}, **pub)))
             except Exception:  # noqa: BLE001
                 pass
         img.save(f, pnginfo=info)
+        f.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")     # the full record
         return {"file": str(f)}
 
     # ---- session: every tab (with layers), saved periodically and on exit, restored at start ----
@@ -799,25 +802,48 @@ def create_app(cfg):
 
     @app.post("/api/png_meta")
     async def png_meta(request: Request):
-        """Settings this app stored in a PNG (text chunk 'aiui'); also says whether a ComfyUI workflow is inside."""
+        """Settings this app stored in a PNG (text chunk 'UnstableAI', older: 'aiui'); also says whether a ComfyUI workflow is inside."""
         raw = await request.body()
         try:
             im = Image.open(io.BytesIO(raw))
             text = dict(getattr(im, "text", {}) or {})
         except Exception:  # noqa: BLE001
             return _err("Not an image this app can read.")
-        meta = None
-        if text.get("aiui"):
+        meta, src = None, None
+        if generate.read_meta_text(text):
             try:
-                meta = json.loads(text["aiui"])
+                meta, src = json.loads(generate.read_meta_text(text)), "png"
             except ValueError:
                 meta = None
-        return {"meta": meta, "has_workflow": "workflow" in text or "prompt" in text, "size": list(im.size)}
+        full = _sidecar(meta)              # the full record (.json) when the picture is one of the outputs here
+        if full is not None:
+            meta, src = full, "json"
+        return {"meta": meta, "meta_from": src, "has_workflow": "workflow" in text or "prompt" in text, "size": list(im.size)}
 
     IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
     def _is_meta(d):
         return isinstance(d, dict) and any(k in d for k in ("settings", "model", "positive", "family"))
+
+    def _sidecar(meta):
+        """A picture's own record names its full .json relative to the outputs folder ("sidecar"); read it when
+        it is still there (and really inside the outputs folder)."""
+        rel = (meta or {}).get("sidecar") if isinstance(meta, dict) else None
+        if not rel or not isinstance(rel, str):
+            return None
+        root = config.output_dir(cfg).resolve()
+        try:
+            p = (root / rel).resolve()
+            p.relative_to(root)
+        except (ValueError, OSError):
+            return None
+        if p.suffix.lower() != ".json" or not p.is_file():
+            return None
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return d if _is_meta(d) else None
 
     @app.post("/api/open_output")
     async def open_output(request: Request):
@@ -857,11 +883,14 @@ def create_app(cfg):
                 size = list(im.size)
                 if meta is None:
                     t = dict(getattr(im, "text", {}) or {})
-                    if t.get("aiui"):
+                    if generate.read_meta_text(t):
                         try:
-                            d = json.loads(t["aiui"])
+                            d = json.loads(generate.read_meta_text(t))
                             if _is_meta(d):
                                 meta, src = d, "png"
+                                full = _sidecar(d)    # moved away from its .json: the one in the outputs folder
+                                if full is not None:
+                                    meta, src = full, "json"
                         except ValueError:
                             pass
             except Exception:  # noqa: BLE001
@@ -973,7 +1002,9 @@ def create_app(cfg):
         out = {"width": doc["width"], "height": doc["height"], "layers": layers, "path": path, "sidecar": None}
         if path:
             out["mtime"] = os.path.getmtime(path)
-            side = Path(str(path) + ".aiui.json")
+            side = Path(str(path) + ".UnstableAI.json")
+            if not side.exists():                         # older versions: <file>.psd.aiui.json
+                side = Path(str(path) + ".aiui.json")
             if side.exists():
                 try:
                     out["sidecar"] = json.loads(side.read_text(encoding="utf-8"))
@@ -1027,7 +1058,7 @@ def create_app(cfg):
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             Path(path).write_bytes(buf.getvalue())
             if body.get("sidecar") is not None:
-                Path(path + ".aiui.json").write_text(json.dumps(body["sidecar"], indent=1), encoding="utf-8")
+                Path(path + ".UnstableAI.json").write_text(json.dumps(body["sidecar"], indent=1), encoding="utf-8")
         except OSError as e:
             return _err(e)
         return {"path": path, "mtime": os.path.getmtime(path)}

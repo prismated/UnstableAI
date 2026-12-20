@@ -87,7 +87,7 @@ class Comfy:
         return None
 
     # -- actions --------------------------------------------------------
-    def upload_image(self, img, name, subfolder="aiui"):
+    def upload_image(self, img, name, subfolder="UnstableAI"):
         buf = io.BytesIO()
         img.save(buf, "PNG", compress_level=1)
         r = self._post("/upload/image", files={"image": (name, buf.getvalue(), "image/png")},
@@ -182,7 +182,7 @@ class Comfy:
         g = {"1": {"class_type": "EmptyImage", "inputs": {"width": 8, "height": 8, "batch_size": 1, "color": 0}},
              "2": {"class_type": "PreviewImage", "inputs": {"images": ["1", 0]}}}
         try:
-            pid = self.queue(g, "aiui-free")
+            pid = self.queue(g, "unstableai-free")
         except ComfyError:
             return
         t0 = time.time()
