@@ -106,6 +106,21 @@ def dev_flag(name):
     return truthy(user.get(name))
 
 
+def _version():
+    """The version baked into a built program (exec\\build_exe.bat / exec/linux/build_linux.sh copy version.json
+    from the project folder into it). Run from the source folder: "dev"."""
+    if not FROZEN:
+        return "dev"
+    try:
+        v = json.loads((RES / "version.json").read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return "dev"
+    return str(v).strip() or "dev"
+
+
+VERSION = _version()
+
+
 def _in_wsl():
     try:
         return os.name != "nt" and "microsoft" in Path("/proc/version").read_text().lower()
