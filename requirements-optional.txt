@@ -1,2 +1,0 @@
-# Only needed for ui_mode "webview" (stand-alone window). Failure to install is not fatal.
-pywebview>=5.0
