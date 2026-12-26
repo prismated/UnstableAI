@@ -17,7 +17,7 @@ The canvas is now a real layer editor, and there are new ways to upscale, repair
 
 ### ⚠️ Update ComfyUI first – and back it up
 
-Some of the new features need a recent ComfyUI (0.50 or newer for all of them). A ComfyUI update can break a node pack you rely on, so make a backup before you start.
+Some of the new features - especially Kandinsky SR 2.0 need a recent ComfyUI (0.50 or newer for all of them). A ComfyUI update can break a node pack you rely on, so make a backup before you start.
 
 **[`update_comfyui.bat`](update_comfyui.bat)** does both:
 
