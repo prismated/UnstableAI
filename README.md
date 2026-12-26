@@ -6,7 +6,8 @@
 
 The canvas is now a real layer editor, and there are new ways to upscale, repair and edit pictures:
 
-- **Select and transform:** box, lasso, smart brush, or let SAM 3 find subjects by click or by text. Rotate, perspective, grid, mesh and puppet pins.
+- **Select things by name:** a vision model looks at your picture and lists what is in it: *woman, black gloves, red car…* Double-click a word, and that object is selected on the canvas. No outlines to trace, no prompt to think up. [How it works](release_notes.md#select-things-by-name)
+- **More ways to select, and to transform:** box, lasso, smart brush, or point at a subject and click. Then rotate, bend with a grid or mesh, or pose with puppet pins.
 - **Nothing gets lost:** smart layers, layer masks and adjustments keep the original picture, so you can change or undo them later.
 - **Text on the canvas** that stays editable and sharp.
 - **Upscale without a prompt:** SeedVR2, Real-ESRGAN and similar models, and Kandinsky ImageSR 2.0.

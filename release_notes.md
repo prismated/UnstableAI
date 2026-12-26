@@ -4,16 +4,32 @@ Changes since 0.1 hotfix 1.
 
 ## In short
 
-The canvas has become a layer editor: selections, transforms, text, masks and adjustments, all without losing the original picture. The Upscale and Restoration tabs work without a prompt too, references give more control, and any part of the canvas can be copied or saved.
+Pick a word, and the object is selected: a vision model finds what is in your picture, SAM 3 cuts it out. Around that, the canvas has become a layer editor: selections, transforms, text, masks and adjustments, all without losing the original picture. The Upscale and Restoration tabs work without a prompt too, references give more control, and any part of the canvas can be copied or saved.
 
 ---
 
 ## New
 
+### Select things by name
+
+No tracing outlines and no guessing what to type. Two AI models share the work: one **sees**, the other **cuts**.
+
+1. **The vision model looks.** Press *List subjects*, and it goes through the picture in the bounding box and names what it finds, colours included: *woman, black gloves, red car, wooden bench…*
+2. **You pick.** Each find is a button. Click one or several to put them into the selection prompt, then press *Select*. Or double-click one to select it at once.
+3. **SAM 3 selects.** It takes those words, finds the matching objects and selects them along their edges.
+
+Only want the gloves? Double-click *black gloves*, and they are ready to move, recolour, or turn into an inpaint mask and generate again.
+
+- You can also type your own words, such as "red car, the hat", or use both together.
+- If a colour leads it astray, switch *Use colours* off: "black gloves" becomes "gloves".
+- Want it finer? *Detail* splits what was found into smaller parts.
+- It uses a vision model you already have in ComfyUI, for example Qwen3-VL. SAM 3 is in the Model Manager.
+
+Find it under **Select** (`S`) › *By text*.
+
 ### Select tool (`S`)
 
-- Ways to select: **Box**, **Lasso**, **Smart brush** (follows edges and similar colours), **Subjects** (point and click) and **By text** ("red car, the hat"). The last two use SAM 3 in ComfyUI.
-- *List subjects* lets a vision model name what is in the picture; click the ones to select.
+- More ways to select: **Box**, **Lasso**, **Smart brush** (follows edges and similar colours) and **Subjects** (point at something and click; also with SAM 3).
 - Grow and feather the selection, move or transform what is selected, or turn it into a layer, an inpaint mask or a regional prompt.
 - With something selected, brush, eraser, fill and shapes work only inside it.
 
