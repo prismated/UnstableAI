@@ -114,7 +114,7 @@ Find it under **Select** (`S`) › *By text*.
 ## Updating from 0.1
 
 1. Close UnstableAI and replace `UnstableAI.exe` with the new one. Your data in `config\`, `outputs\` and `session\` stays.
-2. Back up and update ComfyUI: close it, drag your ComfyUI folder onto **[update_comfyui.bat](update_comfyui.bat)** and press **1**. If something breaks, start it again and press **2** to get your old ComfyUI back.
+2. Back up and update ComfyUI: close it, drag **[update_comfyui.bat](update_comfyui.bat)** to ComfyUI path and press **1**. If something breaks, start it again and press **2** to get your old ComfyUI back.
 3. Open **File › Model Manager › Node packs** and update **UnstableAI nodes** (needed for Select by subject and text, the repair tools and WD Tagger). If you use references, update **SnapRef** and **SnapRef Moss** as well.
 4. Restart ComfyUI when the Manager offers it.
 
