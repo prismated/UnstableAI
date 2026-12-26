@@ -15,6 +15,21 @@ The canvas is now a real layer editor, and there are new ways to upscale, repair
 - **References:** SnapRef v3 for Anima and v4 for MOSS-Image, with a role for each picture, and edits by instruction with MOSS Edit.
 - **Save picture:** copy or save any part of the canvas, with or without your prompt and settings inside.
 
+### ⚠️ Update ComfyUI first – and back it up
+
+Some of the new features need a recent ComfyUI (0.50 or newer for all of them). A ComfyUI update can break a node pack you rely on, so make a backup before you start.
+
+**[`update_comfyui.bat`](update_comfyui.bat)** does both:
+
+1. Close UnstableAI and ComfyUI.
+2. Download the file (open the link, then *Download raw file*) and drag your ComfyUI folder onto it.
+3. Press **1**. It saves a backup next to your ComfyUI folder, then updates ComfyUI and its Python packages.
+4. Something doesn't work any more? Start it again and press **2**: your old ComfyUI is back.
+
+It works with a ComfyUI that has its own venv and with the portable build, and needs [Git](https://git-scm.com/download/win). Models and pictures are not part of the backup; they stay where they are. ComfyUI Desktop updates itself.
+
+> The *Update ComfyUI* button in **File › Model Manager › Workflows** is quicker, but it makes **no backup**.
+
 **[Full changelog: release notes for 0.2](release_notes.md)** · **[Download from Releases](../../releases)**
 
 > **Windows only for now.** A Linux version is in the works and builds already, but it hasn't been checked enough to release.
@@ -32,7 +47,7 @@ The canvas is now a real layer editor, and there are new ways to upscale, repair
 - [ComfyUI](https://github.com/comfyanonymous/ComfyUI), installed or portable. UnstableAI finds it and starts it for you, or installs a separate one.
 - An NVIDIA GPU is recommended. How much VRAM you need depends on the model family; the Model Manager offers smaller files for 16 GB cards and bigger ones for 24 GB and more.
 
-**Updating from 0.1:** close UnstableAI and replace `UnstableAI.exe`. Your settings, pictures and session in `config\`, `outputs\` and `session\` stay. Then see [Updating](release_notes.md#updating-from-01) in the release notes: some node packs need an update too.
+**Updating from 0.1:** close UnstableAI and replace `UnstableAI.exe`. Your settings, pictures and session in `config\`, `outputs\` and `session\` stay. Then update ComfyUI (see above) and some node packs: [step by step](release_notes.md#updating-from-01).
 
 ## Getting started
 

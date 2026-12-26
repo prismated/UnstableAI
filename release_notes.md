@@ -114,10 +114,11 @@ Find it under **Select** (`S`) › *By text*.
 ## Updating from 0.1
 
 1. Close UnstableAI and replace `UnstableAI.exe` with the new one. Your data in `config\`, `outputs\` and `session\` stays.
-2. Open **File › Model Manager › Node packs** and update **UnstableAI nodes** (needed for Select by subject and text, the repair tools and WD Tagger). If you use references, update **SnapRef** and **SnapRef Moss** as well.
-3. Restart ComfyUI when the Manager offers it.
+2. Back up and update ComfyUI: close it, drag your ComfyUI folder onto **[update_comfyui.bat](update_comfyui.bat)** and press **1**. If something breaks, start it again and press **2** to get your old ComfyUI back.
+3. Open **File › Model Manager › Node packs** and update **UnstableAI nodes** (needed for Select by subject and text, the repair tools and WD Tagger). If you use references, update **SnapRef** and **SnapRef Moss** as well.
+4. Restart ComfyUI when the Manager offers it.
 
-Some features need a recent ComfyUI: MOSS Edit 0.43 or newer, Kandinsky ImageSR 0.50 or newer.
+You can skip step 2 if your ComfyUI is recent enough: MOSS Edit needs 0.43 or newer, Kandinsky ImageSR 0.50 or newer. The *Update ComfyUI* button in the Model Manager works too, but makes no backup.
 
 The new models are optional. Each one can be downloaded when you first need it, from the panel or the Model Manager.
 
