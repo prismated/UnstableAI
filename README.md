@@ -1,131 +1,104 @@
-<p align="center">
-  <img src="readme/splash.png" alt="UnstableAI" width="720">
-</p>
-  
-
-
-
-
-# UnstableAI — first release
+# UnstableAI
 
 **UnstableAI** is a canvas front end for a ComfyUI running on your own PC. You paint, place and mask on layers. A movable bounding box says what to generate, and the result lands back on the canvas as a new layer. ComfyUI does the generating in the background; you don't need to touch its node graph.
 
-> **Windows only for now.** A Linux version is in the works and builds already, but it hasn't been checked enough to release. It isn't part of this release.
+## 📢 Version 0.2 is out
 
+The canvas is now a real layer editor, and there are new ways to upscale, repair and edit pictures:
+
+- **Select and transform:** box, lasso, smart brush, or let SAM 3 find subjects by click or by text. Rotate, perspective, grid, mesh and puppet pins.
+- **Nothing gets lost:** smart layers, layer masks and adjustments keep the original picture, so you can change or undo them later.
+- **Text on the canvas** that stays editable and sharp.
+- **Upscale without a prompt:** SeedVR2, Real-ESRGAN and similar models, and Kandinsky ImageSR 2.0.
+- **Repair tools:** dust and scratches, colorizing, compression, noise, faces.
+- **References:** SnapRef v3 for Anima and v4 for MOSS-Image, with a role for each picture, and edits by instruction with MOSS Edit.
+- **Save picture:** copy or save any part of the canvas, with or without your prompt and settings inside.
+
+**[Full changelog: release notes for 0.2](release_notes.md)** · **[Download from Releases](../../releases)**
+
+> **Windows only for now.** A Linux version is in the works and builds already, but it hasn't been checked enough to release.
 
 ## Download
 
 | File | What it is |
-| - | - |
-| UnstableAI.zip | The ready-to-run Windows program, UnstableAI.exe, with Python and every package inside. Unzip it anywhere and start it. |
-| Source code (zip / tar.gz) | The project's source, for running with run.bat or building the exe yourself. |
-
+| --- | --- |
+| `UnstableAI_0.2_win64.zip` | The ready-to-run Windows program, `UnstableAI.exe`, with Python and every package inside. Unzip it anywhere and start it. |
+| Source code | For reading and checking what the program does. The interface's HTML and CSS files, its pictures and the build scripts are not included, so it does not run by itself. |
 
 **You need:**
 
 - Windows 10 or 11 (the Edge WebView2 runtime it uses is already part of them)
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI), installed or portable. UnstableAI finds it and starts it for you, or installs a separate one.
+- An NVIDIA GPU is recommended. How much VRAM you need depends on the model family; the Model Manager offers smaller files for 16 GB cards and bigger ones for 24 GB and more.
 
-- [ComfyUI](https://github.com/comfyanonymous/ComfyUI), installed or portable. UnstableAI finds it and starts it for you.
-
-- An NVIDIA GPU is recommended. How much VRAM you need depends on the model family; the Manager offers smaller model files for 16 GB cards and bigger ones for 24 GB and more.
+**Updating from 0.1:** close UnstableAI and replace `UnstableAI.exe`. Your settings, pictures and session in `config\`, `outputs\` and `session\` stay. Then see [Updating](release_notes.md#updating-from-01) in the release notes: some node packs need an update too.
 
 ## Getting started
 
-1. Unzip UnstableAI.zip and start **UnstableAI.exe**.
-
+1. Unzip the file and start **UnstableAI.exe**.
 2. On the first start a small window asks where ComfyUI is. It looks for installs on its own: a running ComfyUI, common folders, ComfyUI Desktop.
-
 3. A splash screen shows while ComfyUI starts, then the interface opens.
-
 4. **File › Model Manager** shows which models and node packs are missing for each model family, and downloads and installs them.
 
-Next to the exe, UnstableAI creates only your own data: config\\, outputs\\ and session\\.
-
+Next to the exe, UnstableAI creates only your own data.
 
 ## Highlights
 
 ### Canvas
 
-- Raster, inpaint, regional-prompt and ControlNet layers, with brushes, eraser, fill, shapes and a colour picker
-
+- Raster, inpaint, regional-prompt and ControlNet layers, in groups, with brushes, eraser, fill, shapes, text and a colour picker
 - A movable bounding box with handles, an aspect-ratio lock and a W/H swap. It is the area that gets generated.
-
-- **Prompt boxes:** coloured outlines that say where things go ("the woman from Image\_1" in one box, "the man from Image\_2" in another). Krea 2 reads them as its own layout boxes; other models get them as placement hints.
-
-- Image references in the sidebar, used per model family (IP-Adapter, Anima references, Krea 2 Identity, MiniMax H3 references, MOSS-Image)
-
-- Undo / redo, unlimited canvas, PSD import and export (export is cut to the visible content)
-
+- Selections, transforms, smart layers, layer masks and adjustments with curves
+- **Prompt boxes:** coloured outlines that say where things go ("the woman from Image_1" in one box, "the man from Image_2" in another). Krea 2 reads them as its own layout boxes; other models get them as placement hints.
+- Image references in the sidebar, used per model family (IP-Adapter, Anima and MOSS-Image SnapRef, Krea 2 Identity, MiniMax H3 references)
+- Undo / redo, unlimited canvas, PSD import and export with layer masks
 - Projects, tabs and automatic session saving
 
 ### Tabs
 
-- **Generate:** text-to-image straight to the outputs folder, with a live preview and a thumbnail strip
-
-- **Upscale:** tiled redraw (SDXL / Illustrious / Anima), Qwen-Image 2.1 2K and tiled, and MiniMax H3 one-pass and tiled upscaling with optional prompt enhancement, tile descriptions and colour transfer
-
-- **Restoration:** Qwen-Image 2.1 cleans up noise, blur, scratches and compression artifacts
-
+- **Generate:** text-to-image straight to the outputs folder, with a live preview in a view you can zoom and pan
+- **Upscale:** tiled redraw (SDXL / Illustrious / Anima), Qwen-Image 2.1, MiniMax H3, SeedVR2, and upscalers without a prompt
+- **Restoration:** Qwen-Image 2.1 redraws a picture clean; the Repair tools each fix one thing and leave the rest alone
 - **3D View:** one picture becomes a 3D gaussian splat (TripoSplat or Idol); snapshots go back to the other tabs
-
 - **Workflow:** the ComfyUI nodes behind a generation
-
 - **Queue:** jobs line up while you keep working
 
 ### Model families
 
 - SDXL, Illustrious and SDXL / Illustrious V-pred
-
-- Anima 1.0 (with character references and VACE depth)
-
+- Anima 1.0 (character and style references, VACE depth)
 - Krea 2 (control LoRAs, Identity Edit, instruction edits, layout boxes)
-
-- MOSS-Image (a character from one to four pictures)
-
+- MOSS-Image (characters and styles from pictures, edits by instruction)
 - Qwen-Image 2.1 (head swap, restoration, upscaling)
-
 - MiniMax H3 and MiniMax H3 (fast): edits by instruction with reference pictures, an optional prompt enhancer
-
 - FLUX.2 Klein
+
+### Prompt helper
+
+- Describes a picture as tags or sentences, with the vision models you have in ComfyUI, JoyCaption or WD Tagger
+- Edits a prompt on request and writes dynamic prompts such as `{bob cut | wolf cut}`
 
 ### Model Manager
 
 - Each family's model, text encoder and VAE, plus ControlNets, IP-Adapters, upscalers and LoRAs, in one place
-
 - Smallest files by default; bigger ones under "24 GB+ options"
-
 - Installs the node packs that families need, and ready-made ComfyUI workflows
-
 - A separate download folder for big models (linked into ComfyUI), for when the ComfyUI drive is short on space
-
 - Recognises files you already have under other names
 
 ### Window and comfort
 
 - Its own frameless window with a splash screen while ComfyUI starts
-
-- ComfyUI starts and stops with UnstableAI and runs without a console window (output in logs\\comfyui.log)
-
-- Preferences for ComfyUI's start flags, with suggestions read from your ComfyUI version
-
-- Generated PNGs carry the ComfyUI workflow and UnstableAI's settings. Drag one into ComfyUI, or load its settings back into UnstableAI.
-
+- ComfyUI starts and stops with UnstableAI and runs without a console window (output in `logs\comfyui.log`)
+- Generated PNGs carry the ComfyUI workflow and UnstableAI's settings, without file paths or the names of your files. Drag one into ComfyUI, or back into UnstableAI.
 
 ## Good to know
 
-- **Node packs:** some families need ComfyUI node packs (Krea 2 Identity Edit, Anima references, MiniMax H3, IP-Adapter …). The Manager installs them into your ComfyUI.
-
-- **Models stay in ComfyUI.** UnstableAI doesn't bundle any models. The Manager downloads them into ComfyUI's models folders, or into the download folder you choose.
-
-- **Running from source:** run.bat sets up its own venv (and a private Python if none is installed) on the first start. exec\\build\_exe.bat builds UnstableAI.exe.
-
-- **More:** the full documentation is in [README.md](file:///G:/AI_3/comfyui/diffusion_models/README.md).
+- **Node packs:** some features need ComfyUI node packs (Krea 2 Identity Edit, SnapRef, SeedVR2, MiniMax H3, IP-Adapter …). The Model Manager installs them into your ComfyUI.
+- **Models stay in ComfyUI.** UnstableAI doesn't bundle any image models. The Model Manager downloads them into ComfyUI's models folders, or into the download folder you choose. Each model has its own licence.
 
 ## Known limitations
 
-- Windows only; the Linux version is still being tested (see above).
-
+- Windows only; the Linux version is still being tested.
 - Placement from prompt boxes is approximate: the model treats the boxes as hints, not exact positions.
-
-- What a model family can do depends on the files and node packs installed. The Manager shows what is missing.
-
+- What a model family can do depends on the files and node packs installed. The Model Manager shows what is missing.
