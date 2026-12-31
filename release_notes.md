@@ -1,6 +1,6 @@
 # UnstableAI – release notes
 
-**[0.3**](#unstableai-03) · **[0.2**](#unstableai-02)
+[0.3](#unstableai-03) · [0.2](#unstableai-02)
 
 # UnstableAI 0.3
 
@@ -296,7 +296,7 @@ Find it under **Select** (`S`) › *By text*.
 
 1. Close UnstableAI and replace `UnstableAI.exe` with the new one. Your data in `config\`, `outputs\` and `session\` stays.
 
-2. Back up and update ComfyUI: close it, drag your ComfyUI folder onto **[update\_comfyui.bat**](file:///G:/GameDev/AI_UI_Comfy/github/update_comfyui.bat) and press **1**. If something breaks, start it again and press **2** to get your old ComfyUI back.
+2. Back up and update ComfyUI: close it, drag your ComfyUI folder onto [update_comfyui.bat](update_comfyui.bat) and press **1**. If something breaks, start it again and press **2** to get your old ComfyUI back.
 
 3. Open **File › Model Manager › Node packs** and update **UnstableAI nodes** (needed for Select by subject and text, the repair tools and WD Tagger; 0.3 also offers this by itself). If you use references, update **SnapRef** and **SnapRef Moss** as well.
 
