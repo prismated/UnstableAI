@@ -40,6 +40,8 @@ DEFAULTS = {
     # Live preview while sampling: "auto" (TAESD if installed, else latent2rgb), "taesd", "latent2rgb",
     # "default" (whatever ComfyUI was started with) or "none".
     "preview_method": "auto",
+    # ControlNet lists: also the models that are not among the recommended ones
+    "show_other_controlnets": False,
     # Program for File > Edit externally (Photoshop, Affinity Photo, Krita, GIMP...). Empty = the program
     # Windows opens .psd files with.
     "external_editor": "",
@@ -66,6 +68,7 @@ DEFAULTS = {
     "manager_reminders": 2,         # opens by itself on this many starts while basic models are missing
     "manager_skip_families": [],    # families marked "not needed" (no reminders for them)
     "manager_located": {},          # slot id -> a file you located for it
+    "nodes_updated": {},            # node pack id -> why it was updated last (asked once per reason)
     "extra_model_roots": [],        # other ComfyUI folders whose models/ this ComfyUI also reads
     "extra_model_dirs": {},         # kind -> [your own folders] (diffusion_models, loras, text_encoders, vae, controlnet …)
     "splash": True,
@@ -240,6 +243,16 @@ def output_dir(cfg):
     p = Path(cfg.get("output_dir") or "outputs")
     if not p.is_absolute():
         p = ROOT / p
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+MODE_FOLDERS = {"canvas": "Canvas", "generate": "Generate", "upscale": "Upscale", "restore": "Restoration", "dream": "Dream", "view3d": "3D View"}
+
+
+def day_dir(cfg, mode, stamp):
+    """Where a new result goes: outputs/<day>/<mode>, e.g. outputs/2026-12-31/Canvas."""
+    p = output_dir(cfg) / stamp.strftime("%Y-%m-%d") / MODE_FOLDERS.get(mode or "canvas", "Canvas")
     p.mkdir(parents=True, exist_ok=True)
     return p
 

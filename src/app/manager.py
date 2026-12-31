@@ -74,6 +74,9 @@ def _url(url, size=None, save_as=None):
     return {"src": "url", "url": url, "size_gb": size, "save_as": save_as}
 
 
+# checkpoints bring their own VAE; this one is for those with a bad or missing one, and stays stable in 16 bit
+SDXL_VAE = dict(_hf("madebyollin/sdxl-vae-fp16-fix", "sdxl_vae.safetensors", 0.34, save_as="sdxl-vae-fp16-fix.safetensors"),
+                label="SDXL VAE fp16-fix (MIT)")
 LIC_ESRGAN = "Real-ESRGAN, Xintao Wang and others (project under BSD-3-Clause)"
 LIC_PHIPS = "CC BY 4.0, Philip Hofmann (Phips)"
 LIC_JOY = "fancyfeast (GGUF by concedo); built on Llama 3.1, so Meta's Llama 3.1 licence applies"
@@ -90,18 +93,24 @@ CATALOG = [
          "match": r"^(?!.*(noob|illustrious|wai|pony|vpred|v-pred|v_pred|manticore)).*(juggernaut|sdxl|sd_xl|realvis|xl_base)",
          "options": [dict(_hf("RunDiffusion/Juggernaut-XL-v9", "Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors", 7.11),
                           label="Juggernaut XL v9 (photo-real)")]},
+        {"id": "sdxl.vae", "label": "VAE (optional) – SDXL fp16-fix", "kind": "vae", "match": r"sdxl.*vae.*(fp16|fix)|(fp16|fix).*sdxl.*vae",
+         "options": [dict(SDXL_VAE)]},
     ]},
     {"id": "illustrious", "label": "Illustrious / NoobAI", "family": "illustrious", "slots": [
         {"id": "illustrious.model", "label": "Checkpoint", "kind": "checkpoints", "basic": True,
          "match": r"^(?!.*(vpred|v-pred|v_pred|manticore)).*(noob|illustrious|wai[-_]|waiillu)",
          "options": [dict(_hf("Laxhar/noobai-XL-1.1", "*.safetensors", 7.1), label="NoobAI-XL 1.1 (eps)"),
                      dict(_civ(827184, 6.9), label="WAI-illustrious-SDXL (Civitai, latest version)")]},
+        {"id": "illustrious.vae", "label": "VAE (optional) – SDXL fp16-fix", "kind": "vae", "match": r"sdxl.*vae.*(fp16|fix)|(fp16|fix).*sdxl.*vae",
+         "options": [dict(SDXL_VAE)]},
     ]},
     {"id": "sdxl_vpred", "label": "Illustrious V-pred", "family": "sdxl_vpred", "slots": [
         {"id": "vpred.model", "label": "Checkpoint", "kind": "checkpoints", "basic": True,
          "match": r"vpred|v-pred|v_pred|manticore",
          "options": [dict(_hf("Laxhar/noobai-XL-Vpred-1.0", "NoobAI-XL-Vpred-v1.0.safetensors", 7.11), label="NoobAI-XL V-pred 1.0"),
                      dict(_civ(1208658, 6.9), label="Manticore V-pred Traditional (Civitai, latest version)")]},
+        {"id": "vpred.vae", "label": "VAE (optional) – SDXL fp16-fix", "kind": "vae", "match": r"sdxl.*vae.*(fp16|fix)|(fp16|fix).*sdxl.*vae",
+         "options": [dict(SDXL_VAE)]},
     ]},
     {"id": "anima", "label": "Anima 1.0", "family": "anima", "slots": [
         {"id": "anima.model", "label": "Diffusion model", "kind": "diffusion_models", "basic": True, "match": r"anima",
@@ -263,37 +272,48 @@ CATALOG = [
         {"id": "klein.vae", "label": "VAE (FLUX.2)", "kind": "vae", "basic": True, "match": r"flux2[-_]?vae|flux\.?2.*vae|full_encoder_small_decoder|flux\.?2.*small[-_]?decoder",
          "options": [dict(_hf("Comfy-Org/flux2-dev", "split_files/vae/flux2-vae.safetensors", 0.34), label="FLUX.2 VAE")]},
     ]},
+    # "path": also found by the name of the folder the file is in
     {"id": "controlnet", "label": "ControlNets", "slots": [
-        {"id": "cn.sdxl_union", "label": "SDXL – Union ProMax (canny, depth, lineart, scribble …)", "kind": "controlnet", "for": ["sdxl"], "basic": True,
-         "match": r"union.*(sdxl|promax)|promax",
+        {"id": "cn.sdxl_union", "label": "SDXL – Union ProMax", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "basic": True, "path": True,
+         "match": r"multi-guidance detection|xinsir.*union|union.*(sdxl|promax)|promax",
          "options": [dict(_hf("xinsir/controlnet-union-sdxl-1.0", "diffusion_pytorch_model_promax.safetensors", 2.51,
-                              save_as="xinsir-controlnet-union-sdxl-1.0-promax.safetensors"), label="xinsir Union ProMax")]},
-        {"id": "cn.noob_canny", "label": "NoobAI / Illustrious – Canny", "kind": "controlnet", "for": ["illustrious", "sdxl_vpred"], "basic": True,
-         "match": r"noob.*canny",
-         "options": [dict(_hf("Eugeoter/noob-sdxl-controlnet-canny", "noob_sdxl_controlnet_canny.fp16.safetensors", 2.5), label="Eugeoter Canny fp16")]},
-        {"id": "cn.noob_depth", "label": "NoobAI / Illustrious – Depth", "kind": "controlnet", "for": ["illustrious", "sdxl_vpred"], "basic": True,
-         "match": r"noob.*depth",
-         "options": [dict(_hf("Eugeoter/noob-sdxl-controlnet-depth_midas-v1-1", "*.safetensors", 2.5,
-                              save_as="noob-sdxl-controlnet-depth_midas-v1-1.safetensors"), label="Eugeoter Depth (MiDaS)")]},
-        {"id": "cn.noob_scribble", "label": "NoobAI / Illustrious – Scribble", "kind": "controlnet", "for": ["illustrious", "sdxl_vpred"], "basic": True,
-         "match": r"noob.*scribble",
-         "options": [dict(_hf("Eugeoter/noob-sdxl-controlnet-scribble_pidinet", "noob-sdxl-controlnet-scribble_pidinet.safetensors", 5.0), label="Eugeoter Scribble (PiDiNet)")]},
-        {"id": "cn.noob_lineart", "label": "NoobAI / Illustrious – Lineart (anime)", "kind": "controlnet", "for": ["illustrious", "sdxl_vpred"],
-         "match": r"noob.*lineart",
-         "options": [dict(_hf("Eugeoter/noob-sdxl-controlnet-lineart_anime", "*.safetensors", 2.5,
-                              save_as="noob-sdxl-controlnet-lineart_anime.safetensors"), label="Eugeoter Lineart anime")]},
-        {"id": "cn.anima_any", "label": "Anima – LLLite AnyTest (lineart, scribble, grey)", "kind": "model_patches", "for": ["anima"], "basic": True,
-         "match": r"anima-lllite-any",
-         "options": [dict(_hf("Comfy-Org/Anima-LLLite", "model_patches/anima-lllite-any-test-like-v2.safetensors", 0.1), label="Anima LLLite AnyTest v2")]},
-        {"id": "cn.anima_depth", "label": "Anima – LLLite Depth", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-depth",
-         "options": [dict(_hf("Comfy-Org/Anima-LLLite", "model_patches/anima-lllite-depth-1.safetensors", 0.1), label="Anima LLLite Depth")]},
-        {"id": "cn.anima_inpaint", "label": "Anima – LLLite Inpainting", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-inpaint",
-         "options": [dict(_hf("Comfy-Org/Anima-LLLite", "model_patches/anima-lllite-inpainting-v2.safetensors", 0.1), label="Anima LLLite Inpainting v2")]},
-        {"id": "cn.anima_lineart", "label": "Anima – LLLite Lineart", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-lineart",
-         "options": [dict(_hf("kohya-ss/Anima-LLLite", "*anima-lllite-lineart-1.safetensors", 0.1), label="Lineart (kohya)")]},
-        {"id": "cn.anima_vace_depth", "label": "Anima – VACE Depth (needs the Anima VACE node pack)", "kind": "controlnet", "for": ["anima"],
+                              save_as="xinsir-controlnet-union-sdxl-1.0-promax.safetensors"), label="xinsir Union ProMax (canny, depth, line art, scribble, pose … in one)")]},
+        {"id": "cn.canny", "label": "SDXL – Canny", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"hard edge detection|xinsir.*canny",
+         "options": [dict(_hf("xinsir/controlnet-canny-sdxl-1.0", "diffusion_pytorch_model.safetensors", 2.5, save_as="xinsir-controlnet-canny-sdxl-1.0.safetensors"), label="xinsir Canny")]},
+        {"id": "cn.depth", "label": "SDXL – Depth", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"depth map|(diffusers|controlnet)[-_]depth[-_]sdxl",
+         "options": [dict(_hf("diffusers/controlnet-depth-sdxl-1.0", "diffusion_pytorch_model.fp16.safetensors", 2.5, save_as="diffusers-controlnet-depth-sdxl-1.0-fp16.safetensors"), label="diffusers Depth fp16")]},
+        {"id": "cn.softedge", "label": "SDXL – Soft Edge", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"soft edge detection|softedge-dexined",
+         "options": [dict(_hf("SargeZT/controlnet-sd-xl-1.0-softedge-dexined", "controlnet-sd-xl-1.0-softedge-dexined.safetensors", 5.0, save_as="controlnet-sd-xl-1.0-softedge-dexined.safetensors"), label="SargeZT Softedge DexiNed")]},
+        {"id": "cn.pose", "label": "SDXL – Pose", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"pose detection|xinsir.*openpose",
+         "options": [dict(_hf("xinsir/controlnet-openpose-sdxl-1.0", "diffusion_pytorch_model.safetensors", 2.5, save_as="xinsir-controlnet-openpose-sdxl-1.0.safetensors"), label="xinsir OpenPose")]},
+        {"id": "cn.scribble", "label": "SDXL – Scribble and Lineart", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"contour detection|xinsir.*scribble",
+         "options": [dict(_hf("xinsir/controlnet-scribble-sdxl-1.0", "diffusion_pytorch_model.safetensors", 2.5, save_as="xinsir-controlnet-scribble-sdxl-1.0.safetensors"), label="xinsir Scribble")]},
+        {"id": "cn.tile", "label": "SDXL – Tile", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"(^|[\\/])tile(\.\d+)?[\\/]|xinsir.*tile",
+         "options": [dict(_hf("xinsir/controlnet-tile-sdxl-1.0", "*.safetensors", 2.5, save_as="xinsir-controlnet-tile-sdxl-1.0.safetensors"), label="xinsir Tile")]},
+        {"id": "cn.t2i_canny", "label": "SDXL – Canny (T2I-Adapter)", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"t2i.*canny",
+         "options": [dict(_hf("TencentARC/t2i-adapter-canny-sdxl-1.0", "*.safetensors", 0.16, save_as="t2i-adapter-canny-sdxl-1.0-fp16.safetensors"), label="Tencent ARC T2I-Adapter Canny (Apache 2.0)")]},
+        {"id": "cn.t2i_sketch", "label": "SDXL – Sketch (T2I-Adapter)", "kind": "controlnet", "for": ["sdxl", "illustrious", "sdxl_vpred"], "path": True,
+         "match": r"t2i.*sketch",
+         "options": [dict(_hf("TencentARC/t2i-adapter-sketch-sdxl-1.0", "*.safetensors", 0.16, save_as="t2i-adapter-sketch-sdxl-1.0-fp16.safetensors"), label="Tencent ARC T2I-Adapter Sketch (Apache 2.0)")]},
+        {"id": "cn.anima_vace_depth", "label": "Anima – VACE Depth", "kind": "controlnet", "for": ["anima"],
          "match": r"anima.*vace|vace.*anima",
-         "options": [dict(_hf("TaihoC/Anima-ControlNet-VACE-Depth", "anima-vace-depth.safetensors", 0.6), label="Anima VACE Depth (Anima Base V1.0; non-commercial licence)")]},
+         "options": [dict(_hf("TaihoC/Anima-ControlNet-VACE-Depth", "anima-vace-depth.safetensors", 0.6), label="VACE Depth (needs the Anima VACE node pack; non-commercial licence)")]},
+        {"id": "cn.anima_any", "label": "Anima – AnyTest", "kind": "model_patches", "for": ["anima"], "basic": True,
+         "match": r"anima-lllite-any",
+         "options": [dict(_hf("Comfy-Org/Anima-LLLite", "model_patches/anima-lllite-any-test-like-v2.safetensors", 0.1), label="AnyTest v2 (line art, scribble, grey)")]},
+        {"id": "cn.anima_lineart", "label": "Anima – Lineart", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-lineart",
+         "options": [dict(_hf("kohya-ss/Anima-LLLite", "*anima-lllite-lineart-1.safetensors", 0.1), label="Lineart (kohya)")]},
+        {"id": "cn.anima_depth", "label": "Anima – Depth", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-depth",
+         "options": [dict(_hf("Comfy-Org/Anima-LLLite", "model_patches/anima-lllite-depth-1.safetensors", 0.1), label="Depth")]},
+        {"id": "cn.anima_scribble", "label": "Anima – Scribble", "kind": "model_patches", "for": ["anima"], "match": r"anima-lllite-scribble",
+         "options": [dict(_hf("kohya-ss/Anima-LLLite", "*anima-lllite-scribble-1.safetensors", 0.1), label="Scribble (kohya)")]},
     ]},
     {"id": "references", "label": "Image references (IP-Adapter)", "slots": [
         {"id": "ipa.sdxl", "label": "SDXL – IP-Adapter Plus (ViT-H)", "kind": "ipadapter", "for": ["sdxl"], "basic": True,
@@ -413,9 +433,10 @@ NODE_PACKS = [
      "why": "Krea 2 references: a person from a photo in a new picture, into the box picture, or instruction edits (needs version 2.0 or later)"},
     # UnstableAI's own nodes: copied from comfy_nodes/ in the UnstableAI folder (no download), updated with UnstableAI
     {"id": "uainodes", "label": "UnstableAI nodes", "repo": "local/comfyui-unstableai", "local": "comfyui-unstableai",
-     "nodes": ["UAI_RegionalAttentionMOSS", "UAI_RegionalPrompt", "UAI_TripoSplatShapeGuide", "UAI_RestoreFaces", "UAI_WDTagger"], "match": r"^comfyui-unstableai$",
+     "nodes": ["UAI_RegionalAttentionMOSS", "UAI_RegionalPrompt", "UAI_TripoSplatShapeGuide", "UAI_RestoreFaces", "UAI_WDTagger", "UAI_ControlKeepLook", "UAI_ExactAttention"], "match": r"^comfyui-unstableai$",
      "why": "Regional prompts for MOSS-Image in one prediction (attention masking; overlapping regions read both prompts); "
-            "the shape hint of the 3D View tab; finding all subjects in a picture for the Select tool; Repair tools and the AI upscaler's Denoise and Restore faces; WD Tagger", "basic": True},
+            "the shape hint of the 3D View tab; finding all subjects in a picture for the Select tool; Repair tools and the AI upscaler's Denoise and Restore faces; WD Tagger; "
+            "exact attention for SDXL and its ControlNets", "basic": True},
     {"id": "gguf", "label": "ComfyUI-GGUF", "repo": "city96/ComfyUI-GGUF", "nodes": ["UnetLoaderGGUF"],
      "why": "Only for .gguf model files"},
     {"id": "seedvr2", "label": "SeedVR2", "repo": "numz/ComfyUI-SeedVR2_VideoUpscaler",
@@ -1034,6 +1055,53 @@ def scan(cfg):
     return out
 
 
+_CN_SEEN = {}
+
+
+def checkpoint_kind(cfg, name):
+    """What an installed checkpoint is, from its header: "sd15" | "sdxl" | "vpred" | None (not readable)."""
+    p = next((q for q in (Path(d) / name.replace("\\", "/") for d in folders(cfg).get("checkpoints") or []) if q.is_file()), None)
+    if p is None or p.suffix.lower() not in (".safetensors", ".sft"):
+        return None
+    try:
+        kind, note = classify(header_local(p), p.name)
+    except Exception:  # noqa: BLE001
+        return None
+    return None if kind != "checkpoints" else "vpred" if "V-prediction" in note else "sdxl" if "SDXL-type" in note else "sd15" if "(Stable Diffusion" in note else None
+
+
+def cn_facts(cfg, names):
+    """What ControlNet files really are, whatever they are called: {"not_sdxl": [...], "not_union": [...]} (names as ComfyUI gives them)."""
+    out = {"not_sdxl": [], "not_union": []}
+    dirs = [Path(d) for d in folders(cfg).get("controlnet") or []]
+    for n in names:
+        try:
+            p = next((q for q in (d / n.replace("\\", "/") for d in dirs) if q.is_file()), None)
+            if p is None:
+                continue
+            st = p.stat()
+            key = (str(p), st.st_size, st.st_mtime)
+            if key not in _CN_SEEN:
+                sdxl = union = None
+                if p.suffix.lower() in (".safetensors", ".sft"):
+                    h = header_local(p)
+                    ctx = {v["shape"][-1] for k, v in h.items() if k.endswith("attn2.to_k.weight")}
+                    if ctx:
+                        sdxl = 2048 in ctx
+                        union = any("control_add_embedding" in k or "task_embedding" in k for k in h)
+                elif 700e6 < st.st_size < 745e6 or 1400e6 < st.st_size < 1480e6:
+                    sdxl = False            # the sizes of an SD 1.5 ControlNet
+                _CN_SEEN[key] = (sdxl, union)
+            sdxl, union = _CN_SEEN[key]
+            if sdxl is False:
+                out["not_sdxl"].append(n)
+            if union is False:
+                out["not_union"].append(n)
+        except Exception:  # noqa: BLE001 - an unreadable file: its name decides
+            continue
+    return out
+
+
 def _located(cfg):
     return dict(cfg.get("manager_located") or {})
 
@@ -1054,7 +1122,7 @@ def status(cfg):
             if not have:
                 rx = re.compile(s["match"], re.I)
                 for f in files.get(s["kind"], []):
-                    if rx.search(Path(f["name"]).name):
+                    if rx.search(f["name"] if s.get("path") else Path(f["name"]).name):
                         have = {"name": f["name"], "path": f["path"], "located": False,
                                 "extra": any(_is_under(Path(f["path"]), d) for d in extra)}
                         break
@@ -1125,6 +1193,18 @@ def local_pack_version(folder):
         return ""
 
 
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
+
+
+def old_packs(cfg):
+    """Installed packs older than what this UnstableAI comes with or needs. A pack that was updated for the same reason before
+    (config "nodes_updated") isn't named again: it may only wait for ComfyUI to start anew, or have no newer version yet."""
+    done = cfg.get("nodes_updated") or {}
+    return [{"id": p["id"], "label": p["label"], "outdated": p["outdated"], "local": p["local"], "have": p["have"], "ship": p["ship"]}
+            for p in packs_status(cfg) if p["installed"] and p["outdated"] and (p["local"] or done.get(p["id"]) != p["outdated"])]
+
+
 def packs_status(cfg):
     root = comfy_root(cfg)
     cn = root / "custom_nodes" if root else None
@@ -1145,7 +1225,7 @@ def packs_status(cfg):
         rx = re.compile(p.get("match") or re.escape(folder), re.I)
         on_disk = next((n for n in names if n.lower() == folder or rx.search(n)), None)
         loaded = bool(p["nodes"]) and all(n in info for n in p["nodes"])
-        outdated = ""
+        outdated = have = ship = ""
         nd = p.get("needs")
         if nd and loaded:
             spec = ((info.get(nd["node"]) or {}).get("input") or {})
@@ -1156,12 +1236,12 @@ def packs_status(cfg):
         git = bool(on_disk) and cn is not None and (cn / on_disk / ".git").exists()
         if p.get("local") and on_disk and cn is not None:
             have, ship = local_pack_version(cn / on_disk), local_pack_version(LOCAL_NODES / p["local"])
-            if ship and have != ship:
+            if ship and _ver(have) < _ver(ship):
                 outdated = f"version {have or '?'} installed, UnstableAI has {ship} – update it"
         out.append({"id": p["id"], "label": p["label"], "repo": p["repo"] + ("/" + p["subdir"] if p.get("subdir") else ""),
                     "why": p["why"], "basic": bool(p.get("basic")),
                     "installed": bool(on_disk) or loaded, "folder": on_disk, "loaded": loaded if info else None,
-                    "outdated": outdated, "git": git, "local": bool(p.get("local")),
+                    "outdated": outdated, "have": have, "ship": ship, "git": git, "local": bool(p.get("local")),
                     "page": None if p.get("local") else f"https://github.com/{p['repo']}" + (f"/tree/HEAD/{p['subdir']}" if p.get("subdir") else "")})
     return out
 

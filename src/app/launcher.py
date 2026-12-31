@@ -141,7 +141,7 @@ def remember_path(url):
             cfg["comfyui_path"] = cur = found
             changed = True
             print(f"[ComfyUI] found at {found} - saved as comfyui_path in config.json")
-    args = detect_args(url)
+    args = None if cfg.get("comfyui_args_detected") == "(chosen in setup)" else detect_args(url)      # chosen by you: not touched
     now = (cfg.get("comfyui_args") or "").strip()
     if args is not None and now in ("", (cfg.get("comfyui_args_detected") or "").strip()) and args != now:
         cfg["comfyui_args"] = cfg["comfyui_args_detected"] = args

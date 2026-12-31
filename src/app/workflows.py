@@ -149,6 +149,85 @@ UNET_FAMILIES = ("sdxl", "illustrious", "sdxl_vpred", "sd15")
 DIT_REGION_FAMILIES = {"moss": "UAI_RegionalAttentionMOSS"}
 
 
+LINEART = "LineArtPreprocessor"           # comfyui_controlnet_aux; white lines on black
+
+
+def has_lineart(comfy):
+    return comfy.has(LINEART) or LINEART in (comfy.options("AIO_Preprocessor", "preprocessor") or [])
+
+
+def add_lineart(g, comfy, image, resolution):
+    """-> the picture's line art, or None without the node pack"""
+    if comfy.has(LINEART):
+        return out(g.add(LINEART, image=image, coarse="disable", resolution=resolution))
+    if has_lineart(comfy):
+        return out(g.add("AIO_Preprocessor", image=image, preprocessor=LINEART, resolution=resolution))
+    return None
+
+
+# The preprocessors of the Control layers' main list: node and settings. Without the node: AIO_Preprocessor with the pack's defaults.
+PRE_SET = {
+    "DepthAnythingV2Preprocessor": ("DepthAnythingV2Preprocessor", {"ckpt_name": "depth_anything_v2_vits.pth"}),
+    "DepthAnythingV2Preprocessor:large": ("DepthAnythingV2Preprocessor", {"ckpt_name": "depth_anything_v2_vitl.pth"}),
+    LINEART: (LINEART, {"coarse": "disable"}),
+    LINEART + ":coarse": (LINEART, {"coarse": "enable"}),
+    "AnimeLineArtPreprocessor": ("AnimeLineArtPreprocessor", {}),
+    "canny": ("CannyEdgePreprocessor", {"low_threshold": 100, "high_threshold": 200}),
+    "HEDPreprocessor": ("HEDPreprocessor", {"safe": "disable"}),
+    "PiDiNetPreprocessor": ("PiDiNetPreprocessor", {"safe": "disable"}),
+    "FakeScribblePreprocessor": ("FakeScribblePreprocessor", {"safe": "disable"}),
+    "Scribble_PiDiNet_Preprocessor": ("Scribble_PiDiNet_Preprocessor", {"safe": "disable"}),
+    "M-LSDPreprocessor": ("M-LSDPreprocessor", {"score_threshold": 0.1, "dist_threshold": 20.0}),
+    "DWPreprocessor": ("DWPreprocessor", {"detect_hand": "enable", "detect_body": "enable", "detect_face": "enable"}),
+    "MediaPipe-FaceMeshPreprocessor": ("MediaPipe-FaceMeshPreprocessor", {"max_faces": 1, "min_confidence": 0.5}),
+}
+
+
+def redraw_start(denoise, scheduler=""):
+    """Where a redraw with this denoise begins, as ComfyUI's ControlNet nodes count (0 = pure noise, 1 = finished)."""
+    d = min(1.0, max(0.0, float(denoise)))
+    if d >= 0.999:
+        return 0.0
+    if scheduler != "karras":
+        return 1.0 - d
+    ac, sig = 1.0, []                      # Karras steps are not even: the noise level it starts at, looked up in SDXL's (and SD 1.5's) table
+    for i in range(1000):
+        b = (0.00085 ** 0.5 + (0.012 ** 0.5 - 0.00085 ** 0.5) * i / 999) ** 2
+        ac *= 1 - b
+        sig.append(math.sqrt((1 - ac) / ac))
+    hi, lo = sig[-1] ** (1 / 7), sig[0] ** (1 / 7)
+    s0 = (hi + (1 - d) * (lo - hi)) ** 7
+    return 1.0 - next(i for i, s in enumerate(sig) if s >= s0 - 1e-9) / 999
+
+
+def preprocessors(comfy):
+    """What the Preprocessor list offers in this ComfyUI."""
+    aio = [x for x in comfy.options("AIO_Preprocessor", "preprocessor") if x != "none"]
+    pre = [k for k, (node, _) in PRE_SET.items() if comfy.has(node) or (k == "canny" and comfy.has("Canny")) or k in aio]
+    return ["none"] + pre + [x for x in aio if x not in pre and x != "CannyEdgePreprocessor"]
+
+
+def drop_faint(g, comfy, image, width, height):
+    """Almost black noise in a line map to pure black (as generate.clean_lines, but inside the workflow)"""
+    if not all(comfy.has(n) for n in ("ImageToMask", "ThresholdMask", "EmptyImage", "ImageCompositeMasked")):
+        return image
+    keep = out(g.add("ThresholdMask", mask=out(g.add("ImageToMask", image=image, channel="red")), value=0.045))
+    black = out(g.add("EmptyImage", width=width, height=height, batch_size=1, color=0))
+    return out(g.add("ImageCompositeMasked", destination=black, source=image, x=0, y=0, resize_source=True, mask=keep))
+
+
+def add_preprocessor(g, comfy, image, pre, resolution):
+    """One preprocessor at the picture's own size (resolution = its short side) -> image, or None without the node pack"""
+    node, kw = PRE_SET.get(pre, (None, {}))
+    if node and comfy.has(node):
+        return out(g.add(node, image=image, resolution=resolution, **kw))
+    if pre == "canny":
+        return out(g.add("Canny", image=image, low_threshold=0.4, high_threshold=0.8))
+    if comfy.has("AIO_Preprocessor"):
+        return out(g.add("AIO_Preprocessor", image=image, preprocessor=pre.split(":")[0], resolution=resolution))
+    return None
+
+
 def dit_region_attention(comfy, fam_key, want="auto"):
     node = DIT_REGION_FAMILIES.get(fam_key)
     return bool(node) and want != "mask" and comfy.has(node) and comfy.has("UAI_RegionalPrompt")
@@ -1040,6 +1119,9 @@ def h3_enhance(g, kind, text, images, width, height, seed, tokens=None, think=Tr
     return result
 
 
+SDXL_KEYS = ("sdxl", "sdxl_vpred", "illustrious")
+
+
 def build(comfy: Comfy, fam_key, fam, p):
     """p: generation parameters prepared by generate.py. Returns (graph, output_node_id, warnings)."""
     g = Graph(comfy)
@@ -1108,9 +1190,12 @@ def build(comfy: Comfy, fam_key, fam, p):
         model = out(g.add("MiniMaxH3SigmaShift", model=model, shift_video=1.0, shift_audio=1.0))
 
     # ---- model patches --------------------------------------------------
+    # SDXL ControlNets know the noise levels of ordinary SDXL: V-pred models start there too (no zero terminal SNR,
+    # which begins at a noise level hundreds of times higher), without CFG rescale
+    guided = bool(p.get("cn_sampling") and p.get("controls")) and fam_key in SDXL_KEYS
     if fam.get("vpred"):
-        model = out(g.add("ModelSamplingDiscrete", model=model, sampling="v_prediction", zsnr=bool(fam.get("zsnr"))))
-        rescale = float(p.get("rescale_cfg") or 0)
+        model = out(g.add("ModelSamplingDiscrete", model=model, sampling="v_prediction", zsnr=bool(fam.get("zsnr")) and not guided))
+        rescale = 0.0 if guided else float(p.get("rescale_cfg") or 0)
         if rescale > 0:
             model = out(g.add("RescaleCFG", model=model, multiplier=rescale))
     shift = float(p.get("shift") or 0)
@@ -1280,7 +1365,7 @@ def build(comfy: Comfy, fam_key, fam, p):
             pos = out(g.add("ReferenceLatent", conditioning=pos, latent=lat))
             neg = out(g.add("ReferenceLatent", conditioning=neg, latent=lat))
 
-    # regional prompts (as in Krita AI Diffusion / InvokeAI):
+    # regional prompts (as in Krita AI Diffusion):
     #  - the main prompt is combined with every region's text, so each region knows the whole scene;
     #  - SDXL-type models with Acly's tooling nodes: attention masking - one prediction, each region's text
     #    only reaches its area through cross-attention, the main prompt covers what no region claims;
@@ -1354,17 +1439,35 @@ def build(comfy: Comfy, fam_key, fam, p):
     # control layers
     patch_names = set(comfy.options("ModelPatchLoader", "name")) if comfy.has("ModelPatchLoader") else set()
     krea2_ctrl_done = False
+    classic_cn = False
+    part = redraw_start(p.get("denoise", 1.0), (p.get("scheduler") or "") if fam_key in UNET_FAMILIES else "") if p.get("cn_sampling") else 0.0
     for cn in p.get("controls", []):
         if not cn.get("image") or not cn.get("model"):
             continue
+        if part:        # Start / End are shares of the steps that are really made, not of a full run
+            cn = dict(cn, **{k: v if v <= 0 or v >= 1 else round(part + (1 - part) * v, 4)
+                             for k, v in (("start", float(cn.get("start", 0.0))), ("end", float(cn.get("end", 1.0))))})
         if h3:
             g.warn(f"{fam['label']} has no ControlNets; control layers were skipped (a reference picture or the box "
                    "picture plus an instruction can carry a pose or layout).")
             break
         img = tile_or_image(cn["image"])
         pre = cn.get("preprocessor") or "none"
-        if pre == "canny":
+        if pre != "none" and p.get("cn_sampling"):          # Upscale tiles; Canvas: a map that was not ready yet
+            made = add_preprocessor(g, comfy, img, pre, max(64, min(width, height)))
+            if made is None:
+                g.warn(f"Preprocessor '{pre}' needs comfyui_controlnet_aux; the layer is used as-is.")
+            elif re.search(r"line_?art", pre, re.I):
+                made = drop_faint(g, comfy, made, width, height)
+            img = made or img
+        elif pre == "canny":
             img = out(g.add("Canny", image=img, low_threshold=0.4, high_threshold=0.8))
+        elif pre == LINEART:
+            lines = add_lineart(g, comfy, img, max(64, int(round(min(width, height) / 64)) * 64))
+            if lines is None:
+                g.warn("Line art needs comfyui_controlnet_aux (File › Model Manager › Node packs); that guidance is skipped.")
+                continue
+            img = lines
         elif pre != "none":
             if comfy.has("AIO_Preprocessor"):
                 img = out(g.add("AIO_Preprocessor", image=img, preprocessor=pre, resolution=min(width, height)))
@@ -1441,8 +1544,6 @@ def build(comfy: Comfy, fam_key, fam, p):
                            strength=strength, start_percent=float(cn.get("start", 0.0)),
                            end_percent=float(cn.get("end", 1.0)), vae_optional=vae)
                 pos, neg = out(ap, 0), out(ap, 1)
-                if cn.get("mask"):
-                    g.warn("Anima VACE ControlNets act on the whole picture: 'Only affect the area this layer covers' is not used.")
                 continue
             alt = "AnimaLLLiteApply_sdscripts"
             if comfy.has(alt) and cn["model"] in comfy.options(alt, "lllite_name"):
@@ -1459,24 +1560,18 @@ def build(comfy: Comfy, fam_key, fam, p):
         ut = cn.get("union_type")
         if ut and ut != "auto" and comfy.has("SetUnionControlNetType"):
             net = out(g.add("SetUnionControlNetType", control_net=net, type=ut))
-        ap = g.add("ControlNetApplyAdvanced", positive=pos, negative=neg, control_net=net, image=img,
-                   strength=strength, start_percent=float(cn.get("start", 0.0)),
-                   end_percent=float(cn.get("end", 1.0)), vae=vae)
-        if cn.get("mask") and not regions and not tiled:
-            # limit the ControlNet to where the layer has content
-            m = _load_mask(g, cn["mask"])
-            inv = out(g.add("InvertMask", mask=m))
-            merged = []
-            for i, base in enumerate((pos, neg)):
-                a = out(g.add("ConditioningSetMask", conditioning=out(ap, i), mask=m, strength=1.0, set_cond_area="default"))
-                b = out(g.add("ConditioningSetMask", conditioning=base, mask=inv, strength=1.0, set_cond_area="default"))
-                merged.append(out(g.add("ConditioningCombine", conditioning_1=a, conditioning_2=b)))
-            pos, neg = merged
-        else:
-            if cn.get("mask") and regions:
-                g.warn("ControlNet area limiting is skipped while regional prompts are active "
-                       "(the control still only has hints where the layer has content).")
-            pos, neg = out(ap, 0), out(ap, 1)
+        kw = dict(positive=pos, negative=neg, control_net=net, image=img, strength=strength,
+                  start_percent=float(cn.get("start", 0.0)), end_percent=float(cn.get("end", 1.0)), vae=vae)
+        classic_cn = True
+        ap = g.add("ControlNetApplyAdvanced", **kw)
+        pos, neg = out(ap, 0), out(ap, 1)
+    # SDXL-type models and their ControlNets with exact attention, not the 8 bit one (Comfy Kitchen, Sage)
+    if classic_cn or fam_key in SDXL_KEYS:
+        if comfy.has("UAI_ExactAttention"):
+            model = out(g.add("UAI_ExactAttention", model=model))
+        elif classic_cn:
+            g.warn("SDXL ControlNets run with 8 bit attention without the current UnstableAI nodes: update them (File › Model Manager › "
+                   "Node packs › UnstableAI nodes), then restart ComfyUI.")
 
     # ---- latent -------------------------------------------------------------
     batch = max(1, int(p.get("batch", 1)))
@@ -1553,6 +1648,8 @@ def build(comfy: Comfy, fam_key, fam, p):
         guider = out(g.add("CFGGuider", model=model, positive=pos, negative=neg, cfg=cfg))
         samples = out(g.add("SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sel, sigmas=sig, latent_image=latent))
     else:
+        if guided and scheduler != "karras":
+            scheduler = "ddim_uniform"          # even steps over the noise levels, starting just below the highest one
         samples = out(g.add("KSampler", model=model, seed=seed, steps=steps, cfg=cfg, sampler_name=sampler,
                             scheduler=scheduler, positive=pos, negative=neg, latent_image=latent, denoise=denoise))
     image = out(g.add("VAEDecode", samples=samples, vae=vae))

@@ -1,6 +1,7 @@
 """FastAPI application: static front end + JSON API."""
 import threading
 import base64
+import glob
 import io
 import hashlib
 import json
@@ -36,6 +37,30 @@ def _png_b64(img):
     buf = io.BytesIO()
     img.save(buf, "PNG", compress_level=1)
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _to_bin(files):
+    """Delete files: into the Recycle Bin on Windows, for good elsewhere (or when the bin refuses). -> True = in the bin"""
+    files = [str(p) for p in files if os.path.isfile(p)]
+    if os.name == "nt" and files:
+        import ctypes
+        from ctypes import wintypes
+
+        class Op(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("func", wintypes.UINT), ("src", wintypes.LPCWSTR), ("dst", wintypes.LPCWSTR),
+                        ("flags", ctypes.c_ushort), ("aborted", wintypes.BOOL), ("maps", ctypes.c_void_p), ("title", wintypes.LPCWSTR)]
+        try:
+            names = ctypes.create_unicode_buffer("\0".join(files) + "\0")         # (the buffer adds the second closing zero)
+            op = Op(None, 3, ctypes.cast(names, wintypes.LPCWSTR), None, 0x0040 | 0x0010 | 0x0400 | 0x0004, False, None, None)
+            ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))      # FO_DELETE: allow undo, no questions, no error or progress window
+        except Exception:  # noqa: BLE001
+            pass
+        if not any(os.path.isfile(p) for p in files):
+            return True
+    for p in files:
+        if os.path.isfile(p):
+            os.remove(p)
+    return False
 
 
 def _err(msg, code=400):
@@ -93,12 +118,12 @@ def create_app(cfg):
     @app.post("/api/config")
     async def set_config(request: Request):
         body = await request.json()
-        for k in ("comfy_url", "ui_mode", "browser_path", "output_dir", "save_generations", "save_init_and_mask", "preview_method",
+        for k in ("comfy_url", "ui_mode", "browser_path", "output_dir", "save_generations", "save_init_and_mask", "preview_method", "show_other_controlnets",
                   "external_editor", "session_autosave_seconds", "keep_models_in_ram", "keep_models_count",
                   "comfyui_path", "comfyui_args", "comfyui_autostart", "comfyui_console", "comfyui_keep_running",
-                  "ui_scale", "start_maximized", "comfyui_output_in_console", "mascot_output_in_console", "splash_screen"):
+                  "ui_scale", "start_maximized", "comfyui_output_in_console", "mascot_output_in_console", "splash_screen", "nodes_updated"):
             if k in body:
-                cfg[k] = body[k]
+                cfg[k] = dict(cfg.get(k) or {}, **body[k]) if k == "nodes_updated" else body[k]
         # keep what the Manager / setup window wrote to config.json meanwhile (keys, located files, ComfyUI path …)
         disk = config.load()
         for k in ("hf_token", "civitai_key", "manager_located", "manager_skip_families", "manager_reminders",
@@ -286,8 +311,7 @@ def create_app(cfg):
                 clips.append(n)
         vaes = comfy.options("VAELoader", "vae_name")
         clip_types = comfy.options("CLIPLoader", "type")
-        pre = ["none"] + (["canny"] if comfy.has("Canny") else [])
-        pre += [x for x in comfy.options("AIO_Preprocessor", "preprocessor") if x not in ("none",)]
+        pre = workflows.preprocessors(comfy)
         lists = {"checkpoints": ckpts, "unets": unets, "clips": clips, "vaes": vaes,
                  "loras": comfy.options("LoraLoader", "lora_name"),
                  "controlnets": comfy.options("ControlNetLoader", "control_net_name"),
@@ -304,7 +328,7 @@ def create_app(cfg):
             "checkpoints": ckpts, "unets": unets, "clips": clips, "vaes": vaes, "clip_types": clip_types,
             "gguf_meta": _gguf_meta(), "gguf_engines": _gguf_engines(),
             "loras": comfy.options("LoraLoader", "lora_name"),
-            "controlnets": comfy.options("ControlNetLoader", "control_net_name"),
+            "controlnets": lists["controlnets"], "cn_facts": manager.cn_facts(cfg, lists["controlnets"]),
             "upscale_models": comfy.options("UpscaleModelLoader", "model_name"),
             "ipadapter_models": comfy.files_for(["ipadapter"], {"ipadapter_file", "ipadapter_name", "ipadapter"}),
             "clip_vision_models": sorted(set(comfy.list_folder("clip_vision")) | set(comfy.options("CLIPVisionLoader", "clip_name")), key=str.lower),
@@ -314,7 +338,7 @@ def create_app(cfg):
             "model_patches": comfy.options("ModelPatchLoader", "name"),
             "samplers": comfy.options("KSampler", "sampler_name"),
             "schedulers": comfy.options("KSampler", "scheduler"),
-            "preprocessors": pre,
+            "preprocessors": pre, "lineart": workflows.has_lineart(comfy),
             "union_types": comfy.options("SetUnionControlNetType", "type"),
             "ipadapter": comfy.has("IPAdapterUnifiedLoader") and (comfy.has("IPAdapterAdvanced") or comfy.has("IPAdapter")),
             "ipadapter_modes": comfy.has("IPAdapterAdvanced"),
@@ -466,14 +490,13 @@ def create_app(cfg):
         if img is None:
             return _err("The layer is empty.")
         stamp = datetime.now()
-        d = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
-        d.mkdir(parents=True, exist_ok=True)
+        d = config.day_dir(cfg, "canvas", stamp)
         safe = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in (b.get("name") or "layer"))[:40].strip() or "layer"
         f = d / f"{stamp.strftime('%H%M%S')}_layer_{safe}.png"
         meta = dict(b.get("meta") or {}, app="UnstableAI", layer=b.get("name"))
         from PIL.PngImagePlugin import PngInfo
         info = PngInfo()
-        pub = generate.public_meta(meta, f"{d.name}/{f.stem}.json")    # no paths / picture names in the PNG
+        pub = generate.public_meta(meta, f"{d.parent.name}/{d.name}/{f.stem}.json")    # no paths / picture names in the PNG
         info.add_text(generate.META_KEY, json.dumps(pub))
         if meta.get("positive") is not None and meta.get("seed") is not None:
             try:
@@ -536,21 +559,12 @@ def create_app(cfg):
             return Response(data, media_type={"jpg": "image/jpeg"}.get(fmt, "image/" + fmt))
         return {"file": str(path), "dir": str(path.parent), "w": img.width, "h": img.height}
 
-    # ---- session: every tab (with layers), saved periodically and on exit, restored at start ----
+    # ---- the first session format: everything in one file (still read; the same file name is the tab list now, see SESS_INDEX) ----
     SESSION = config.ROOT / "session" / "session.uai"
-
-    @app.post("/api/session/save")
-    async def session_save(request: Request):
-        raw = await request.body()
-        SESSION.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SESSION.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        os.replace(tmp, SESSION)
-        return {"ok": True, "bytes": len(raw)}
 
     @app.get("/api/session/load")
     def session_load():
-        if not SESSION.is_file():
+        if not SESSION.is_file() or _is_tab_list(SESSION):
             return {"session": None}
         try:
             return Response(SESSION.read_bytes(), media_type="application/json")
@@ -608,12 +622,23 @@ def create_app(cfg):
                             headers={"Cache-Control": "max-age=31536000"})
 
     # ---- session v2: a folder per tab, saved one tab / one file at a time ------------------------------
-    #   session/session.json         the tabs (order, names, which is active) and where each one lives
-    #   session/tabs/<tab id>/       tab.json (settings, layer properties, bbox ...) + its own image files
+    #   session/session.uai          the tabs (order, names, which is active) and where each one lives
+    #   session/tabs/<tab id>/       tab.uai (settings, layer properties, bbox ...) + its own image files
+    # (all JSON inside. Up to 0.2 they were session.json and tab.json: still read, and renamed at the next save)
     # A tab that is closed, or that is a saved project with no unsaved changes, has no folder here.
     SESS_DIR = config.ROOT / "session"
     SESS_TABS = SESS_DIR / "tabs"
-    SESS_INDEX = SESS_DIR / "session.json"
+    SESS_INDEX, OLD_INDEX = SESSION, SESS_DIR / "session.json"
+    TAB_FILE, OLD_TAB_FILE = "tab.uai", "tab.json"
+
+    def _is_tab_list(f):
+        """session.uai as written now? (the first format has the tabs' contents in it)"""
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            return d.get("kind") == "session" and not any("data" in t for t in d.get("tabs") or [])
+        except (OSError, ValueError, AttributeError, TypeError):
+            return False
+
     _SAFE = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 
     def _sess_path(tab, name=None):
@@ -648,9 +673,9 @@ def create_app(cfg):
         keep = {x for x in (b.get("files") or []) if isinstance(x, str)}
 
         def write():
-            _write_atomic(d / "tab.json", json.dumps(b.get("data") or {}).encode("utf-8"))
+            _write_atomic(d / TAB_FILE, json.dumps(b.get("data") or {}).encode("utf-8"))
             for f in d.iterdir():                 # files this tab no longer uses (old layer versions, removed refs)
-                if f.is_file() and f.name != "tab.json" and f.name not in keep:
+                if f.is_file() and f.name != TAB_FILE and f.name not in keep:
                     try:
                         f.unlink()
                     except OSError:
@@ -670,24 +695,31 @@ def create_app(cfg):
                 for d in SESS_TABS.iterdir():
                     if d.is_dir() and d.name not in folders:
                         shutil.rmtree(d, ignore_errors=True)
-            if SESSION.is_file():                 # the old one-file session is replaced now
-                try:
-                    SESSION.unlink()
-                except OSError:
-                    pass
+                    elif (d / OLD_TAB_FILE).is_file() and not (d / TAB_FILE).exists():       # a tab nobody changed since
+                        try:
+                            os.replace(d / OLD_TAB_FILE, d / TAB_FILE)
+                        except OSError:
+                            pass
+            try:
+                OLD_INDEX.unlink(missing_ok=True)
+            except OSError:
+                pass
         await run_in_threadpool(write)
         return {"ok": True}
 
     @app.get("/api/session2/index")
     def session2_index_get():
-        if not SESS_INDEX.is_file():
+        f = SESS_INDEX if SESS_INDEX.is_file() and _is_tab_list(SESS_INDEX) else OLD_INDEX
+        if not f.is_file():
             return {"session": None}
-        return Response(SESS_INDEX.read_bytes(), media_type="application/json")
+        return Response(f.read_bytes(), media_type="application/json")
 
     @app.get("/api/session2/tab")
     def session2_tab_get(tab: str):
         try:
-            f = _sess_path(tab, "tab.json")
+            f = _sess_path(tab, TAB_FILE)
+            if not f.is_file():
+                f = _sess_path(tab, OLD_TAB_FILE)
         except ValueError:
             return _err("Bad tab id.")
         if not f.is_file():
@@ -757,6 +789,10 @@ def create_app(cfg):
     def project_list():
         out = []
         for f in sorted(_proj_dir().glob("*.uai"), key=lambda x: x.stat().st_mtime, reverse=True):
+            if f.name.lower().endswith(".psd.uai"):       # what goes with a PSD kept in this folder
+                with open(f, "rb") as fh:
+                    if b'"kind": "psd"' in fh.read(200):
+                        continue
             st = f.stat()
             out.append({"name": f.stem, "path": str(f), "mtime": st.st_mtime, "size": st.st_size})
         return {"projects": out, "folder": str(_proj_dir())}
@@ -797,6 +833,34 @@ def create_app(cfg):
         mt = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
               ".json": "application/json"}.get(ext, "application/octet-stream")
         return Response(f.read_bytes(), media_type=mt)
+
+    @app.post("/api/output/delete")
+    async def output_delete(request: Request):
+        """A result removed from a gallery: its picture and the files saved with it (settings, mask, source) leave the outputs folder."""
+        root = config.output_dir(cfg).resolve()
+        try:
+            f = Path((await request.json()).get("path") or "").resolve()
+            f.relative_to(root)
+        except (ValueError, OSError):
+            return _err("Only files in the output folder can be deleted.", 403)
+        if f.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
+            return _err("Not a picture.", 403)
+        files = [p for p in (f, f.with_suffix(".json"), f.with_name(f.stem + "_mask.png"), f.with_name(f.stem + "_init.png"),
+                             f.with_name(f.stem + "_detailed.png"), *f.parent.glob(glob.escape(f.stem) + "_face*.png")) if p.is_file()]
+        try:
+            return {"deleted": len(files), "bin": _to_bin(files)}
+        except OSError as e:
+            return _err(f"Could not delete {f.name}: {e.strerror or e}")
+
+    @app.post("/api/output/detailed")
+    async def output_detailed(request: Request):
+        """Face Detailer: the picture with its redrawn faces, saved beside it as <name>_detailed.png."""
+        from . import faces
+        b = await request.json()
+        try:
+            return {"file": await run_in_threadpool(faces.merge, cfg, b.get("path"), b.get("faces"), b.get("every"))}
+        except (ValueError, OSError, KeyError, TypeError):
+            return _err("The picture with its faces could not be saved.")
 
     # ---- 3D View tab ----
     @app.post("/api/view3d/cue")
@@ -866,7 +930,8 @@ def create_app(cfg):
 
     @app.post("/api/png_meta")
     async def png_meta(request: Request):
-        """Settings this app stored in a PNG (text chunk 'UnstableAI', older: 'aiui'); also says whether a ComfyUI workflow is inside."""
+        """Settings in a picture: this app's (PNG text chunk 'UnstableAI', older: 'aiui'), else what WebUI / Forge, InvokeAI or
+        ComfyUI left in it (picimport.py; also JPEG and WebP); also says whether a ComfyUI workflow is inside."""
         raw = await request.body()
         try:
             im = Image.open(io.BytesIO(raw))
@@ -882,7 +947,21 @@ def create_app(cfg):
         full = _sidecar(meta)              # the full record (.json) when the picture is one of the outputs here
         if full is not None:
             meta, src = full, "json"
+        if meta is None:
+            meta = await run_in_threadpool(_foreign, im)
+            src = "import" if meta else None
         return {"meta": meta, "meta_from": src, "has_workflow": "workflow" in text or "prompt" in text, "size": list(im.size)}
+
+    def _foreign(im):
+        from . import picimport
+        try:
+            lists = {"models": comfy.options("CheckpointLoaderSimple", "ckpt_name"), "vaes": comfy.options("VAELoader", "vae_name"),
+                     "unets": comfy.options("UNETLoader", "unet_name") + comfy.options("UnetLoaderGGUF", "unet_name"),
+                     "clips": comfy.options("CLIPLoader", "clip_name") + comfy.options("CLIPLoaderGGUF", "clip_name"),
+                     "loras": comfy.options("LoraLoader", "lora_name"), "samplers": comfy.options("KSampler", "sampler_name"), "schedulers": comfy.options("KSampler", "scheduler")}
+        except ComfyError:
+            lists = {k: [] for k in ("models", "vaes", "unets", "clips", "loras", "samplers", "schedulers")}
+        return picimport.read(im, dict(lists, families=families, kind=lambda name: manager.checkpoint_kind(cfg, name)))
 
     IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -1031,7 +1110,7 @@ def create_app(cfg):
             w2, h2, _s = generate.plan_seedvr2(a, h, u)
             return {"plan": {"final_w": w2, "final_h": h2, "w": w2, "h": h2, "cols": 1, "rows": 1, "tile_w": w2, "tile_h": h2}}
         if m == "h3_tiled":
-            return {"plan": generate.plan_h3_tiled(a, h, float(u.get("mp", 20.0)), float(u.get("tile_mp", 4.0)), ov)}
+            return {"plan": generate.tile_up(generate.plan_h3_tiled(a, h, float(u.get("mp", 20.0)), float(u.get("tile_mp", 4.0)), ov), u)}
         if m == "h3_x":
             w2, h2 = generate.plan_h3_x(a, h, float(u.get("mp", 20.0)))
             return {"plan": {"final_w": w2, "final_h": h2, "w": w2, "h": h2, "cols": 1, "rows": 1, "tile_w": w2, "tile_h": h2}}
@@ -1039,18 +1118,17 @@ def create_app(cfg):
             w2, h2 = generate.plan_qwen_2k(a, h, float(u.get("mp", 4.0)))
             return {"plan": {"final_w": w2, "final_h": h2, "w": w2, "h": h2, "cols": 1, "rows": 1, "tile_w": w2, "tile_h": h2}}
         if m in ("qwen_tiled", "qwen_tiled_llm"):
-            return {"plan": generate.plan_qwen_tiled(a, h, float(u.get("mp", 4.0)), float(u.get("tile_mp", 2.0)), ov)}
+            return {"plan": generate.tile_up(generate.plan_qwen_tiled(a, h, float(u.get("mp", 4.0)), float(u.get("tile_mp", 2.0)), ov), u)}
         k = math.sqrt(float(u.get("mp", 4.0)) * generate.MP / (a * h)) if u.get("target") == "mp" else float(u.get("scale", 2.0))
-        return {"plan": generate.plan_tiled(a, h, a * k, h * k, int(u.get("tile", fam.get("native", 1024))), ov,
-                                            int(fam.get("multiple", 8)))}
+        mult = int(fam.get("multiple", 8))
+        return {"plan": generate.tile_up(generate.plan_tiled(a, h, a * k, h * k, int(u.get("tile", fam.get("native", 1024))), ov, mult), u, mult)}
 
     # ---- snapshot: canvas image + mask + prompts/settings --------------------
     @app.post("/api/snapshot")
     async def snapshot(request: Request):
         body = await request.json()
         stamp = datetime.now()
-        d = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
-        d.mkdir(parents=True, exist_ok=True)
+        d = config.day_dir(cfg, "canvas", stamp)
         base = f"{stamp.strftime('%H%M%S')}_canvas"
         saved = []
         for key, suffix in (("image", ""), ("mask", "_mask")):
@@ -1115,10 +1193,9 @@ def create_app(cfg):
         out = {"width": doc["width"], "height": doc["height"], "layers": layers, "path": path, "sidecar": None}
         if path:
             out["mtime"] = os.path.getmtime(path)
-            side = Path(str(path) + ".UnstableAI.json")
-            if not side.exists():                         # older versions: <file>.psd.aiui.json
-                side = Path(str(path) + ".aiui.json")
-            if side.exists():
+            # <file>.psd.uai; older versions: .UnstableAI.json, before that .aiui.json
+            side = next((f for f in (Path(str(path) + x) for x in (".uai", ".UnstableAI.json", ".aiui.json")) if f.is_file()), None)
+            if side:
                 try:
                     out["sidecar"] = json.loads(side.read_text(encoding="utf-8"))
                 except Exception:  # noqa: BLE001
@@ -1175,7 +1252,7 @@ def create_app(cfg):
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             Path(path).write_bytes(buf.getvalue())
             if body.get("sidecar") is not None:
-                Path(path + ".UnstableAI.json").write_text(json.dumps(body["sidecar"], indent=1), encoding="utf-8")
+                _write_atomic(Path(path + ".uai"), json.dumps(dict({"app": "UnstableAI", "kind": "psd"}, **body["sidecar"]), indent=1).encode("utf-8"))
         except OSError as e:
             return _err(e)
         return {"path": path, "mtime": os.path.getmtime(path)}
@@ -1496,7 +1573,41 @@ def create_app(cfg):
         from . import comfysetup
         body = await request.json()
         c = config.load()
-        return await run_in_threadpool(comfysetup.detect, body.get("path", ""), c["comfy_url"], c.get("comfyui_args"))
+        return await run_in_threadpool(comfysetup.detect, body.get("path", ""), c["comfy_url"], c.get("comfyui_args"),
+                                       c.get("comfyui_args_detected") != "(chosen in setup)")
+
+    # ---- Settings › Launch arguments: ComfyUI's flags with checkboxes and amounts (web/js/launchargs.js)
+    @app.get("/api/launch/info")
+    def launch_info():
+        from . import comfysetup
+        c = config.load()
+        path = config.comfy_path(c)
+        if not path:
+            return {"ok": False, "error": "No ComfyUI folder is set yet."}
+        args = c.get("comfyui_args") or ""
+        r = comfysetup.detect(path, c["comfy_url"], args, only_config=bool(args.strip()) or c.get("comfyui_args_detected") == "(chosen in setup)")
+        run = launcher.detect_args(c["comfy_url"], timeout=1.5)
+        return dict(r, args=args, running_args=run, ours=launcher.running())
+
+    @app.post("/api/launch/save")
+    async def launch_save(request: Request):
+        from . import comfysetup
+        body = await request.json()
+        c = config.load()
+        try:
+            extra = launcher.split_args(body.get("extra") or "")
+        except ValueError:
+            return _err("There is a quote without its partner in Other arguments.")
+        args = launcher.split_args(comfysetup.args_text(body.get("flags") or [])) + extra
+        root = comfysetup.find_root(config.comfy_path(c))
+        bad = await run_in_threadpool(comfysetup.check_args, root, args) if root and args else None
+        if bad:
+            return _err(f"ComfyUI would not start with these: {bad}")
+        c["comfyui_args"], c["comfyui_args_detected"] = launcher._join_args(args), "(chosen in setup)"
+        config.save(c)
+        cfg.update({k: c[k] for k in ("comfyui_args", "comfyui_args_detected")})
+        print(f"[ComfyUI] launch arguments set: {c['comfyui_args'] or '(none)'}")
+        return {"ok": True, "args": c["comfyui_args"], "ours": launcher.running()}
 
     @app.post("/api/setup/save")
     async def setup_save(request: Request):
@@ -1565,6 +1676,14 @@ def create_app(cfg):
         config.save(c)
         cfg["manager_reminders"] = left - 1
         return {"open": bool(miss), "missing": len(miss), "left": left - 1}
+
+    @app.get("/api/manager/nodes_check")
+    def mgr_nodes_check():
+        """Node packs in ComfyUI that are older than what this UnstableAI needs (looked at on every start)."""
+        c = config.load()
+        if not config.comfy_path_ok(c):
+            return {"packs": []}
+        return {"packs": manager.old_packs(c), "comfy_ours": launcher.running()}
 
     @app.post("/api/manager/download")
     async def mgr_download(request: Request):

@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 from PIL.PngImagePlugin import PngInfo
 
+from . import h3color
 from . import config, enhance, workflows
 from . import pboxes as pboxes_mod
 from .comfy import ComfyError
@@ -123,11 +124,32 @@ def resolve_dynamic(text, seed, salt=""):
         text = text[:m.start()] + choice + text[m.end():]
 
 
+def region_order(cells):
+    """Who gets the overlap: indexes from the lowest to the highest priority.
+
+    The layer order (bottom -> top) counts, except for a region that lies mostly inside a larger one above it (a
+    ribbon, the eyes under a whole character): it would vanish, so it goes above that one and is cut out of it.
+    cells: bool arrays, bottom -> top."""
+    area = [int(c.sum()) for c in cells]
+    order = list(range(len(cells)))
+    for i in sorted(range(len(cells)), key=lambda k: -area[k]):        # the smallest last: ends up on top
+        if not area[i]:
+            continue
+        at = order.index(i)
+        over = [p for p in range(at + 1, len(order)) if area[order[p]] > area[i]
+                and int((cells[i] & cells[order[p]]).sum()) * 2 >= area[i]]
+        if over:
+            order.insert(over[-1] + 1, i)
+            del order[at]
+    return order
+
+
 def exclusive_masks(alphas, size, cell):
     """Turn possibly overlapping region masks into hard, non-overlapping ones.
 
     The decision is made per grid cell of `cell` px (the model's size multiple, which is a multiple of
-    its latent cell): a cell belongs to the topmost region covering at least half of it. Masks are then
+    its latent cell): a cell belongs to the topmost region covering at least half of it (a small region
+    inside a larger one is cut out of it, whatever their order: see region_order). Masks are then
     blown back up with nearest-neighbour, so their edges sit exactly on latent-cell borders. ComfyUI
     shrinks masks to latent size with bilinear filtering; on cell-aligned masks that is exact, so not a
     single latent pixel ends up in two regions. alphas: bottom -> top, float 0..1 at `size`.
@@ -137,10 +159,16 @@ def exclusive_masks(alphas, size, cell):
     gw, gh = size
     cw, ch = max(1, gw // cell), max(1, gh // cell)
     owner = np.full((ch, cw), -1, np.int32)
-    for idx, a in enumerate(alphas):                    # later (upper) layers overwrite earlier ones
+    cells = []
+    for a in alphas:
         cov = np.asarray(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).resize((cw, ch), Image.BOX),
                          dtype=np.float32) / 255.0
-        owner[cov >= 0.5] = idx
+        hit = cov >= 0.5
+        if not hit.any() and cov.max() > 0.1:           # a line thinner than half a cell: the cells it covers best
+            hit = cov >= cov.max() * 0.6
+        cells.append(hit)
+    for idx in region_order(cells):                     # later ones overwrite earlier ones
+        owner[cells[idx]] = idx
     out = []
     for idx in range(len(alphas)):
         m = Image.fromarray((owner == idx).astype(np.uint8)).resize((gw, gh), Image.NEAREST)
@@ -271,7 +299,7 @@ class Job:
                 "preview": self.preview, "count": len(self.images), "meta": self.meta,
                 "total": self.total, "index": self.index, "plan": self.plan, "tile": self.preview_tile,
                 "tiles_done": self.tile_results, "tile_texts": self.tile_texts, "tile_grid": self.tile_grid,
-                "error": self.error, "warnings": self.warnings, "dream": getattr(self, "dream", None),
+                "faces": getattr(self, "faces", 0), "faces_done": getattr(self, "faces_done", 0), "face_box": getattr(self, "face_box", None), "error": self.error, "warnings": self.warnings, "dream": getattr(self, "dream", None),
                 "splat": getattr(self, "splat", None)}
 
 
@@ -289,8 +317,14 @@ def _run(job, comfy, cfg, families, req):
     try:
         _run_inner(job, comfy, cfg, families, req)
     except (ComfyError, workflows.BuildError) as e:
+        if job.cancel:              # stopped by the user: whatever ComfyUI said about it is no error
+            job.status = "cancelled"
+            return
         job.error, job.status = str(e), "error"
     except Exception as e:  # noqa: BLE001
+        if job.cancel:
+            job.status = "cancelled"
+            return
         import traceback
         traceback.print_exc()
         job.error, job.status = f"{e.__class__.__name__}: {e}", "error"
@@ -330,6 +364,9 @@ def _run_inner(job, comfy, cfg, families, req):
     if req.get("kind") == "dream":                  # Dream Machine: a language model writes the prompts first
         from . import dream
         return dream.run(job, comfy, cfg, families, req)
+    if req.get("kind") == "faces":                  # Face Detailer: the faces in finished pictures
+        from . import faces
+        return faces.run(job, comfy, cfg, families, req)
     if req.get("kind") == "upscale":
         comfy.object_info()
         return _run_upscale(job, comfy, cfg, families, req)
@@ -441,7 +478,16 @@ def _run_inner(job, comfy, cfg, families, req):
     if ((fam.get("h3") and s.get("h3_box", True) is not False) or (moss_edit and s.get("moss_edit_box", True) is not False)) and init is not None and p_init is None \
             and np.asarray(init.getchannel("A")).max() > 1:
         mode = "edit"
-        p_source = comfy.upload_image(init.convert("RGB").resize(gsize, Image.LANCZOS), f"{tag}_source.png")
+        source = init.convert("RGB")
+        # MiniMax H3 shifts the colours (darker shadows, yellower skin): the opposite is done to what it gets, and what is
+        # still different afterwards is taken out in _deliver (see h3color.py)
+        if fam.get("h3") and s.get("h3_even", True) is not False:
+            how, amount = s.get("h3_even_how") or "both", min(1.5, max(0.0, float(1 if s.get("h3_even_amount") in (None, "") else s["h3_even_amount"])))
+            if how != "before" and amount:
+                job.even_after = (source, min(1.0, amount), s.get("h3_even_keep", True) is not False)
+            if how != "after" and amount:
+                source = h3color.before(source, "fast" if fam["h3"] == "fast" else "full", amount)
+        p_source = comfy.upload_image(source.resize(gsize, Image.LANCZOS), f"{tag}_source.png")
 
     # ---- regional prompts, control layers, references ---------------------
     # regional prompts: masks are made mutually exclusive first (see exclusive_masks)
@@ -461,8 +507,8 @@ def _run_inner(job, comfy, cfg, families, req):
         if dit_attn and (r.get("prompt") or "").strip():
             m = (ra >= 0.5).astype(np.uint8) if not m.any() else m        # covered by an upper region: still its own prompt
         if not m.any():
-            job.warnings.append(f"Region \"{r.get('name') or i + 1}\" is completely covered by the regions above it, "
-                                f"or too thin for this model's {mult} px grid; skipped.")
+            job.warnings.append(f"Region \"{r.get('name') or i + 1}\" has no area of its own: other regions cover all of it, "
+                                f"or it is too small for this model's {mult} px grid; skipped.")
             continue
         entry = {"name": r.get("name") or f"region {i + 1}", "prompt": r.get("prompt") or "", "negative": (r.get("negative") or "").strip(), "strength": r.get("strength", 1.0),
                  "mask": comfy.upload_image(Image.fromarray(m * 255).convert("RGB"), f"{tag}_region{i}.png")}
@@ -501,10 +547,12 @@ def _run_inner(job, comfy, cfg, families, req):
             continue
         flat = Image.new("RGB", gsize, (0, 0, 0))
         flat.paste(img, (0, 0), img)
-        entry = dict(c, image=comfy.upload_image(flat, f"{tag}_control{i}.png"), mask=None)
-        if c.get("limit", True) and (cov > 0.02).mean() < 0.98:
-            entry["mask"] = comfy.upload_image(to_mask_img((cov > 0.02).astype(np.float32)).convert("RGB"),
-                                               f"{tag}_controlmask{i}.png")
+        if raw_picture(c, flat) and fam_key in ("sd15", "sdxl", "sdxl_vpred", "illustrious"):
+            job.warnings.append(f"ControlNet layer \"{c.get('name') or i + 1}\" sends the original colour picture, not a map: its Preprocessor is 'none'. "
+                                "Pick a preprocessor in the layer's settings.")
+        if fam_key in workflows.SDXL_KEYS:
+            flat = clean_lines(flat, f"{c.get('union_type') or ''} {c.get('model') or ''}")
+        entry = dict(c, image=comfy.upload_image(flat, f"{tag}_control{i}.png"))
         controls.append(entry)
     refs = []
     anima_ref = fam_key == "anima" and (fam.get("features") or {}).get("reference") == "anima_ref"
@@ -588,7 +636,7 @@ def _run_inner(job, comfy, cfg, families, req):
                    "limit": s.get("degrid_limit"), "skip": s.get("degrid_skip", True) is not False},
         "regions": regions, "region_root": s.get("region_root", True), "region_method": s.get("region_method", "auto"),
         "region_feather": s.get("region_feather", 16), "region_bg": region_bg,
-        "controls": controls, "refs": refs, "edit_source": p_source,
+        "controls": controls, "cn_sampling": True, "refs": refs, "edit_source": p_source,
         "pboxes": pboxes_mod.clean(req.get("pboxes")),
         "h3_pe": bool(s.get("h3_pe", True)) if fam.get("h3") else False,
         "h3_box": s.get("h3_box", True) is not False,
@@ -658,6 +706,9 @@ def _run_inner(job, comfy, cfg, families, req):
         "tab": req.get("kind") or "canvas",
         "settings": editor_settings(s),
     }
+    if s.get("fd_on") and req.get("kind", "canvas") in ("canvas", "generate"):        # Face Detailer: between the pictures of the run
+        from . import faces
+        faces.prepare(job, comfy, families, req)
     _run_series(job, comfy, cfg, build_for, meta_base, (bw, bh), seed, count, comp_mask, init_rgb)
 
 
@@ -697,18 +748,32 @@ def _models_switch(graph):
     return bool(cur) and bool(_RECENT) and cur != _RECENT[0]
 
 
-def _with_keepalive(graph):
-    """Remember this prompt's models; add the loaders of the previous model sets (unconnected)."""
+def keep_image_model(graph):
+    """A short SAM run between two generations: the loaders of the image model come along (unconnected, so they don't run) and
+    ComfyUI keeps that model in RAM / VRAM instead of reading it from disk again."""
+    g = dict(graph)
+    for n, (cls, inp) in enumerate(_RECENT[0] if _RECENT else []):
+        g[f"keepmodel_{n}"] = {"class_type": cls, "inputs": json.loads(inp), "_meta": {"title": "kept loaded (UnstableAI)"}}
+    return g
+
+
+def _with_keepalive(graph, sam=None):
+    """Remember this prompt's models; add the loaders of the previous model sets (unconnected).
+    sam: (the SAM checkpoint, does it run on the CPU?) when the Face Detailer needs it again right after this prompt."""
     cur = _loader_set(graph)
     if cur:
         if cur in _RECENT:
             _RECENT.remove(cur)
         _RECENT.insert(0, cur)
         del _RECENT[RAM_KEEP["count"] + 1:]
-    if not RAM_KEEP["enabled"]:
-        return graph
-    have = set(cur)
     g = dict(graph)
+    if sam and sam[0]:
+        g["keepsam"] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": sam[0]}, "_meta": {"title": "SAM kept in RAM (UnstableAI)"}}
+        if sam[1]:                      # its copy for the CPU too
+            g["keepsamcpu"] = {"class_type": "SelectModelDevice", "inputs": {"model": ["keepsam", 0], "device": "cpu"}, "_meta": {"title": "SAM kept in RAM (UnstableAI)"}}
+    if not RAM_KEEP["enabled"]:
+        return g
+    have = set(cur)
     n = 0
     for model_set in _RECENT[1:RAM_KEEP["count"] + 1]:
         for cls, inp in model_set:
@@ -755,7 +820,7 @@ def _queue_and_wait(job, comfy, graph, out_node, want="images", stop_when=None):
         # other models than last time: move the previous ones out of VRAM first (kept in RAM by ComfyUI's
         # cache), so the new model loads fully onto the GPU instead of being streamed from RAM every step
         comfy.unload_models()
-    job.pid = comfy.queue(_with_keepalive(graph), client_id, None if pm == "default" else {"preview_method": pm})
+    job.pid = comfy.queue(_with_keepalive(graph, getattr(job, "keep_sam", None)), client_id, None if pm == "default" else {"preview_method": pm})
     job.status = "queued"
     hist, last_poll, finished = None, 0.0, False
     while True:
@@ -821,11 +886,15 @@ def _queue_and_wait(job, comfy, graph, out_node, want="images", stop_when=None):
             ws.close()
         except Exception:  # noqa: BLE001
             pass
-    if job.status == "cancelled":
+    if job.cancel:                      # ComfyUI may have reported the interruption before the loop above noticed the Cancel
+        job.status = "cancelled"
         return None
     if getattr(job, "stopped_early", False):
         job.stopped_early = False
         return [job.stream_text]
+    if _interrupted(hist):              # stopped in ComfyUI itself (its own Cancel button)
+        job.cancel, job.status = True, "cancelled"
+        return None
     _raise_history_error(hist)
     files = (hist.get("outputs", {}).get(out_node) or {}).get(want) or []
     if not files:
@@ -868,10 +937,14 @@ def _save_failed(d):
         return None
 
 
+def _interrupted(hist):
+    return any(m and m[0] == "execution_interrupted" for m in (hist or {}).get("status", {}).get("messages", []))
+
+
 def _raise_history_error(hist):
     st = hist.get("status", {})
     if st.get("status_str") == "error":
-        msg = "ComfyUI reported an error."
+        msg = "Generation terminated by user." if _interrupted(hist) else "ComfyUI reported an error."
         for m in st.get("messages", []):
             if m and m[0] == "execution_error":
                 d = m[1]
@@ -896,6 +969,28 @@ def build_only(comfy, cfg, families, req):
     return job.graph, job.warnings
 
 
+def clean_lines(img, kind):
+    """Almost black noise in a line map to pure black (below 12 of 255): SDXL ControlNets take it for lines. Other maps stay."""
+    if not re.search(r"canny|line|scribble|sketch|contour", kind, re.I) or re.search(r"depth$", kind.strip().split(" ")[0], re.I):
+        return img
+    a = np.asarray(img.convert("RGB")).copy()
+    a[a.max(axis=2) < 12] = 0
+    return Image.fromarray(a)
+
+
+def raw_picture(c, img):
+    """A ControlNet for lines or depth that is about to get a coloured picture as it is? Those maps are black, white and grey."""
+    if (c.get("preprocessor") or "none") != "none":
+        return False
+    kind = f"{c.get('union_type') or ''} {c.get('model') or ''}".lower()
+    if (c.get("union_type") or "auto") != "auto":
+        kind = c["union_type"].lower()
+    if not re.search(r"canny|line|scribble|hed|depth|mlsd|contour|softedge", kind) or re.search(r"tile|inpaint|repaint", kind):
+        return False
+    a = np.asarray(img.resize((64, 64)), dtype=np.int16)
+    return float((a.max(axis=2) - a.min(axis=2)).mean()) > 12
+
+
 def preprocess(comfy, img, pre):
     """Run a ControlNet preprocessor in ComfyUI on one image. Returns RGBA with the source coverage as alpha."""
     img = img.convert("RGBA")
@@ -905,13 +1000,10 @@ def preprocess(comfy, img, pre):
     name = comfy.upload_image(flat, f"pre_{uuid.uuid4().hex[:10]}.png")
     g = workflows.Graph(comfy)
     src = workflows.out(g.add("LoadImage", image=name))
-    if pre == "canny":
-        res = workflows.out(g.add("Canny", image=src, low_threshold=0.4, high_threshold=0.8))
-    else:
-        if not comfy.has("AIO_Preprocessor"):
-            raise ComfyError("This preprocessor needs the comfyui_controlnet_aux node pack.")
-        r = min(2048, max(512, int(round(max(img.size) / 64)) * 64))
-        res = workflows.out(g.add("AIO_Preprocessor", image=src, preprocessor=pre, resolution=r))
+    # at the picture's own size: larger or smaller, lines get thinner or thicker
+    res = workflows.add_preprocessor(g, comfy, src, pre, min(2048, max(64, min(img.size))))
+    if res is None:
+        raise ComfyError("This preprocessor needs the comfyui_controlnet_aux node pack.")
     out_node = g.add("PreviewImage", images=res)
     pid = comfy.queue(g.nodes, uuid.uuid4().hex)
     t0, hist = time.time(), None
@@ -929,7 +1021,10 @@ def preprocess(comfy, img, pre):
         raise ComfyError("The preprocessor returned no image.")
     f = files[0]
     res_img = Image.open(io.BytesIO(comfy.view(f["filename"], f.get("subfolder", ""), f.get("type", "temp"))))
-    res_img = res_img.convert("RGB").resize(img.size, Image.LANCZOS).convert("RGBA")
+    res_img = res_img.convert("RGB").resize(img.size, Image.LANCZOS)
+    if re.search(r"line_?art", pre, re.I):
+        res_img = clean_lines(res_img, "lineart")
+    res_img = res_img.convert("RGBA")
     res_img.putalpha(cover)
     return res_img
 
@@ -1097,8 +1192,7 @@ def _deliver(job, comfy, cfg, files, meta_base, box, seed, comp_mask=None, init_
     out_dir = None
     stamp = datetime.now()
     if cfg.get("save_generations", True):
-        out_dir = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = config.day_dir(cfg, meta_base.get("tab"), stamp)
     for i, f in enumerate(files):
         raw = comfy.view(f["filename"], f.get("subfolder", ""), f.get("type", "temp"))
         try:
@@ -1107,6 +1201,17 @@ def _deliver(job, comfy, cfg, files, meta_base, box, seed, comp_mask=None, init_
                 full = post(full)
             if full.size != (bw, bh):
                 full = full.resize((bw, bh), Image.LANCZOS)
+            even = getattr(job, "even_after", None)
+            if even:
+                try:
+                    full, note = h3color.after(full, *even)
+                except Exception as e:  # noqa: BLE001
+                    note = None
+                    job.warnings.append(f"Matching the original's colours failed ({e}); the picture is as MiniMax H3 made it.")
+                if note:
+                    meta_base["colors_kept"] = note
+                else:
+                    meta_base.pop("colors_kept", None)
             if getattr(job, "color_transfer", False) and comp_mask is not None and init_rgb is not None:
                 alpha_ch = full.getchannel("A") if full.mode == "RGBA" else None
                 try:
@@ -1140,9 +1245,18 @@ def _deliver(job, comfy, cfg, files, meta_base, box, seed, comp_mask=None, init_
             else:
                 layer, merged = full, full
             meta = dict(meta_base, seed=seed)
+            if getattr(job, "face", None):
+                from . import faces
+                faces.deliver(job, cfg, layer, meta, graph, comfy)
+                continue
+            made = {"img": merged, "seed": seed, "positive": meta.get("positive"), "negative": meta.get("negative"), "file": None,
+                    "changed": comp_mask if init_rgb is not None else None}
+            if getattr(job, "detail", None):
+                job.detail["made"].append(made)
             if out_dir is not None:
                 base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}" + (f"_{i:02d}" if i else "")
-                merged.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.name}/{base}.json"))
+                made["file"] = out_dir / f"{base}.png"
+                merged.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.parent.name}/{out_dir.name}/{base}.json"))
                 (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
                 if cfg.get("save_init_and_mask", True) and i == 0 and not job.images:   # once per series
                     if comp_mask is not None:
@@ -1169,7 +1283,7 @@ def _rescue(job, out_dir, stamp, seed, i, raw, meta_base, err):
         if out_dir is not None:
             base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}" + (f"_{i:02d}" if i else "") + "_unprocessed"
             try:        # ComfyUI's own PNG carries its full prompt: write it again with the public record only
-                Image.open(io.BytesIO(raw)).save(out_dir / f"{base}.png", pnginfo=png_info(meta, None, None, f"{out_dir.name}/{base}.json"))
+                Image.open(io.BytesIO(raw)).save(out_dir / f"{base}.png", pnginfo=png_info(meta, None, None, f"{out_dir.parent.name}/{out_dir.name}/{base}.json"))
             except Exception:  # noqa: BLE001
                 (out_dir / f"{base}.png").write_bytes(raw)
             (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -1228,6 +1342,12 @@ def _run_series(job, comfy, cfg, build_for, meta_base, box, seed, count,
             else:
                 meta[k] = v
         _deliver(job, comfy, cfg, files, meta, box, s_i, comp_mask, init_rgb, post, graph=graph)
+        if getattr(job, "detail", None):
+            from . import faces
+            faces.after_picture(job, comfy, cfg, i, count)
+            if job.cancel:
+                job.status = "cancelled"
+                return
     job.step, job.status = job.max, "done"
 
 
@@ -1517,6 +1637,17 @@ def plan_tiled(a, b, target_w, target_h, tile, overlap, mult=8):
             "overlap": overlap}
 
 
+TILE_UP_METHODS = ("tiled", "qwen_tiled", "qwen_tiled_llm", "h3_tiled")
+
+
+def tile_up(plan, u, mult=32):
+    """"Tile upscale": the size every tile is redrawn at (draw_w x draw_h), 1-2x its own; the result is scaled back to the tile."""
+    k = _clampf(u.get("tile_up"), 1.0, 2.0, 1.0)
+    fit = lambda v: v if k <= 1.001 else max(v, int(round(v * k / mult)) * mult)  # noqa: E731
+    plan.update(tile_up=round(k, 2) if k > 1.001 else 1, draw_w=fit(plan["tile_w"]), draw_h=fit(plan["tile_h"]))
+    return plan
+
+
 def _pick_union_type(comfy, want):
     for o in comfy.options("SetUnionControlNetType", "type"):
         if want in str(o).lower():
@@ -1732,9 +1863,9 @@ def _run_upscale(job, comfy, cfg, families, req):
                     return _with_alpha(im.convert("RGB"), im, src_alpha)
             info = {"result": [w, h], "redraw": [w, h], "tiles": [1, 1], "tile": [w, h]}
         else:       # qwen_tiled / qwen_tiled_llm
-            plan = plan_qwen_tiled(a, b, float(u.get("mp", 4.0)), float(u.get("tile_mp", 2.0)), overlap)
+            plan = tile_up(plan_qwen_tiled(a, b, float(u.get("mp", 4.0)), float(u.get("tile_mp", 2.0)), overlap), u)
             # each tile is its own reference (image_1); denoise < 1 also starts from the tile itself
-            params.update(width=plan["tile_w"], height=plan["tile_h"], refs=[{"image": "@tile"}],
+            params.update(width=plan["draw_w"], height=plan["draw_h"], refs=[{"image": "@tile"}],
                           encoder_extra={"resolution": 0}, model_cache=True, init="@tile" if qd < 0.999 else None)
             local = dict(plan, overlap=overlap, keep=float(u.get("keep_colors", 1.0)), upscale_model=None,
                          rgba=rgba_on, src_alpha=src_alpha)
@@ -1745,7 +1876,7 @@ def _run_upscale(job, comfy, cfg, families, req):
                     "tile": [plan["tile_w"], plan["tile_h"]]}
     elif method == "h3_tiled":
         # tile by tile: every tile is <Picture 1> in turn, redrawn as in the 20 MP workflow, then blended
-        plan = plan_h3_tiled(a, b, float(u.get("mp", 20.0)), float(u.get("tile_mp", 4.0)), overlap)
+        plan = tile_up(plan_h3_tiled(a, b, float(u.get("mp", 20.0)), float(u.get("tile_mp", 4.0)), overlap), u)
         qd = min(1.0, max(0.01, float(u.get("qdenoise", 1.0) or 1.0)))
         try:
             qcfg = min(10.0, max(1.0, float(u.get("cfg", 1.0) or 1.0)))
@@ -1756,7 +1887,7 @@ def _run_upscale(job, comfy, cfg, families, req):
             prompt += ("\n\n<Picture 1> is one part of a larger picture: redraw only what it shows, at its framing, "
                        "without adding new objects at its edges.")
         params = dict(base, loras=loras, positive=prompt, negative="", steps=int(u.get("steps") or 0) or 6, cfg=qcfg,
-                      sampler="lcm", scheduler="simple", denoise=qd, width=plan["tile_w"], height=plan["tile_h"],
+                      sampler="lcm", scheduler="simple", denoise=qd, width=plan["draw_w"], height=plan["draw_h"],
                       # Strength 1: the tile is only <Picture 1>; below 1 the tile is also where sampling starts
                       refs=[] if qd < 0.999 else [{"image": "@tile"}], init="@tile" if qd < 0.999 else None,
                       h3_box=True, h3_lcm=True, h3_pe=s.get("h3_pe", True) is not False, h3_pe_variant="x",
@@ -1772,8 +1903,8 @@ def _run_upscale(job, comfy, cfg, families, req):
                                  "Prompt enhancer) or a Qwen3-VL file in models/text_encoders.")
             vtype = _vision_type(vclip)
             local["describe"] = _describe_cfg(comfy, dict(u, llm_clip=vclip, llm_clip_type=vtype), params, "qwen")
-        if plan["tile_w"] * plan["tile_h"] < 3.5e6:
-            job.warnings.append(f"Tiles of {plan['tile_w']} × {plan['tile_h']}: MiniMax H3 is weak below about 4 MP – raise Tile MP.")
+        if plan["draw_w"] * plan["draw_h"] < 3.5e6:
+            job.warnings.append(f"Tiles of {plan['draw_w']} × {plan['draw_h']}: MiniMax H3 is weak below about 4 MP – raise Tile MP or Tile upscale.")
         final = (plan["final_w"], plan["final_h"])
         info = {"result": list(final), "redraw": [plan["w"], plan["h"]], "tiles": [plan["cols"], plan["rows"]],
                 "tile": [plan["tile_w"], plan["tile_h"]]}
@@ -1826,7 +1957,7 @@ def _run_upscale(job, comfy, cfg, families, req):
             k = math.sqrt(float(u.get("mp", 4.0)) * MP / (a * b))
         else:
             k = float(u.get("scale", 2.0))
-        plan = plan_tiled(a, b, a * k, b * k, int(u.get("tile", fam.get("native", 1024))), overlap, mult)
+        plan = tile_up(plan_tiled(a, b, a * k, b * k, int(u.get("tile", fam.get("native", 1024))), overlap, mult), u, mult)
         if plan["cols"] * plan["rows"] > 64:
             raise ComfyError(f"That would be {plan['cols'] * plan['rows']} tiles - use a larger tile size or a smaller target.")
         controls = []
@@ -1834,25 +1965,33 @@ def _run_upscale(job, comfy, cfg, families, req):
         if ct != "none":
             if not cmodel:
                 raise ComfyError("Pick the ControlNet model for the upscale (or set ControlNet to None).")
-            c0 = {"model": cmodel, "image": "@tile", "strength": float(u.get("cn_strength", 0.6)),
-                  "start": 0.0, "end": float(u.get("cn_end", 0.9)), "limit": False}
-            if ct == "canny":
-                controls.append(dict(c0, preprocessor="canny"))
-            elif ct == "anytest":
-                controls.append(dict(c0, preprocessor="none"))
-            elif ct == "union":
-                modes = [m for m in (u.get("union_modes") or ["tile"]) if m in ("tile", "canny")] or ["tile"]
+            c0 = {"model": cmodel, "image": "@tile", "strength": float(u.get("cn_strength", 0.3)),
+                  "start": 0.0, "end": float(u.get("cn_end", 0.75))}
+            if ct in ("tile", "canny", "lineart"):      # a ControlNet for one thing (a Union model gets the matching type)
+                if ct == "lineart" and not workflows.has_lineart(comfy):
+                    raise ComfyError("Line art needs comfyui_controlnet_aux (File › Model Manager › Node packs).")
+                t = _pick_union_type(comfy, ct) if re.search(r"union|multi-guidance", cmodel, re.I) else None
+                controls.append(dict(c0, preprocessor={"tile": "none", "canny": "canny"}.get(ct, workflows.LINEART), union_type=t or "auto"))
+            elif ct in ("anytest", "union"):       # one model, several guidances: the tile itself, its edges, its line art
+                pres = {"tile": "none", "canny": "canny", "lineart": workflows.LINEART}
+                modes = [m for m in (u.get("any_modes" if ct == "anytest" else "union_modes") or ["tile"]) if m in pres] or ["tile"]
+                if "lineart" in modes and not workflows.has_lineart(comfy):
+                    job.warnings.append("Line art needs comfyui_controlnet_aux (File › Model Manager › Node packs); that guidance is skipped.")
+                    modes = [m for m in modes if m != "lineart"]
+                share = {1: 1, 2: 1.25}.get(len(modes), 1.5)
                 for m in modes:
-                    t = _pick_union_type(comfy, "tile" if m == "tile" else "canny")
+                    if ct == "anytest":
+                        controls.append(dict(c0, preprocessor=pres[m], strength=c0["strength"] / share))
+                        continue
+                    t = _pick_union_type(comfy, m)
                     if not t:
                         job.warnings.append(f"This ComfyUI's SetUnionControlNetType has no '{m}' type; that guidance is skipped.")
                         continue
-                    controls.append(dict(c0, preprocessor="canny" if m == "canny" else "none", union_type=t,
-                                         strength=c0["strength"] / (1 if len(modes) == 1 else 1.25)))
+                    controls.append(dict(c0, preprocessor=pres[m], union_type=t, strength=c0["strength"] / share))
         params = dict(base, loras=loras, positive=s.get("positive", ""), negative=s.get("negative", ""),
                       steps=s.get("steps", 20), cfg=s.get("cfg", 5), sampler=s.get("sampler"),
-                      scheduler=s.get("scheduler"), denoise=float(u.get("denoise", 0.35)), controls=controls,
-                      width=plan["tile_w"], height=plan["tile_h"], init="@tile")
+                      scheduler=s.get("scheduler"), denoise=float(u.get("denoise", 0.35)), controls=controls, cn_sampling=True,
+                      width=plan["draw_w"], height=plan["draw_h"], init="@tile")
         local = dict(plan, overlap=plan["overlap"], keep=float(u.get("keep_colors", 0.0)),
                      upscale_model=u.get("upscale_model") or None)
         if u.get("llm_describe"):
@@ -1861,6 +2000,8 @@ def _run_upscale(job, comfy, cfg, families, req):
         info = {"result": list(final), "redraw": [plan["w"], plan["h"]], "tiles": [plan["cols"], plan["rows"]],
                 "tile": [plan["tile_w"], plan["tile_h"]]}
 
+    if local and local.get("tile_up", 1) > 1:
+        info["tile_draw"] = [local["draw_w"], local["draw_h"]]
     job.plan = info
     meta_base = {
         "app": "UnstableAI", "tab": "restore" if method == "qwen_restore" else "upscale",
@@ -1974,10 +2115,9 @@ def _with_alpha(rgb, model_out, src_alpha):
 def _save_pil(job, comfy, cfg, img, meta, seed, graph):
     stamp = datetime.now()
     if cfg.get("save_generations", True):
-        out_dir = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = config.day_dir(cfg, meta.get("tab"), stamp)
         base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}"
-        img.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.name}/{base}.json"))
+        img.save(out_dir / f"{base}.png", pnginfo=png_info(meta, graph, comfy, f"{out_dir.parent.name}/{out_dir.name}/{base}.json"))
         (out_dir / f"{base}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         meta["file"] = str(out_dir / f"{base}.png")
     buf = io.BytesIO()
@@ -1990,19 +2130,26 @@ def _run_tiles(job, comfy, cfg, fam_key, fam, params, local, src, src_name, seed
     W, H, tw, th = int(local["w"]), int(local["h"]), int(local["tile_w"]), int(local["tile_h"])
     xs, ys = tile_positions(W, H, tw, th, int(local["cols"]), int(local["rows"]))
     tag = job.id
+    # "Tile upscale": tiles are redrawn larger (dw x dh) and scaled back afterwards. Their pixels come from the picture enlarged that
+    # far (as much of an upscale model's detail as possible), not from the finished tile
+    dw, dh = int(local.get("draw_w") or tw), int(local.get("draw_h") or th)
+    larger = (dw, dh) != (tw, th)
+    big = src
     # 1. enlarge to the redraw size: an upscale model (one ComfyUI run) or lanczos
     if local.get("upscale_model") and comfy.has("UpscaleModelLoader") and not job.dry:
+        k = min(max(dw / tw, dh / th), max(1.0, math.sqrt(80e6 / (W * H))))
+        BW, BH = int(round(W * k)), int(round(H * k))
         g = {"1": {"class_type": "LoadImage", "inputs": {"image": src_name}},
              "2": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": local["upscale_model"]}},
              "3": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["2", 0], "image": ["1", 0]}},
-             "4": {"class_type": "ImageScale", "inputs": {"image": ["3", 0], "upscale_method": "lanczos", "width": W,
-                                                          "height": H, "crop": "disabled"}},
+             "4": {"class_type": "ImageScale", "inputs": {"image": ["3", 0], "upscale_method": "lanczos", "width": BW,
+                                                          "height": BH, "crop": "disabled"}},
              "5": {"class_type": "PreviewImage", "inputs": {"images": ["4", 0]}}}
         files = _queue_and_wait(job, comfy, g, "5")
         if files is None:
             return
         f = files[0]
-        redraw = Image.open(io.BytesIO(comfy.view(f["filename"], f.get("subfolder", ""), f.get("type", "temp")))).convert("RGB")
+        redraw = big = Image.open(io.BytesIO(comfy.view(f["filename"], f.get("subfolder", ""), f.get("type", "temp")))).convert("RGB")
         if redraw.size != (W, H):
             redraw = redraw.resize((W, H), Image.LANCZOS)
     else:
@@ -2015,12 +2162,23 @@ def _run_tiles(job, comfy, cfg, fam_key, fam, params, local, src, src_name, seed
     if sa is not None:
         sa = sa.resize((W, H), Image.LANCZOS)
         alpha_crops = [sa.crop((x, y, x + tw, y + th)) for x, y in tiles]
-    names = {}
+    names, seen = {}, {}
 
     def tile_name(i):
         if i not in names:
-            names[i] = comfy.upload_image(crops[i], f"{tag}_tile{i:02d}.png")
+            im = crops[i]
+            if larger:
+                (x, y), fx, fy = tiles[i], big.width / W, big.height / H
+                im = big.resize((dw, dh), Image.LANCZOS, box=(x * fx, y * fy, min(big.width, (x + tw) * fx), min(big.height, (y + th) * fy)))
+            names[i] = comfy.upload_image(im, f"{tag}_tile{i:02d}.png")
         return names[i]
+
+    def look_name(i):        # what the vision model gets: the tile at its own size
+        if not larger:
+            return tile_name(i)
+        if i not in seen:
+            seen[i] = comfy.upload_image(crops[i], f"{tag}_look{i:02d}.png")
+        return seen[i]
 
     def sub(v, name):
         return name if v == "@tile" else v
@@ -2062,7 +2220,7 @@ def _run_tiles(job, comfy, cfg, fam_key, fam, params, local, src, src_name, seed
             job.step, job.max = i, len(tiles)
             def ask(instruction):
                 g = {"1": {"class_type": "CLIPLoader", "inputs": {"clip_name": d["clip"], "type": d["clip_type"], "device": "default"}},
-                     "2": {"class_type": "LoadImage", "inputs": {"image": tile_name(i)}},
+                     "2": {"class_type": "LoadImage", "inputs": {"image": look_name(i)}},
                      "3": {"class_type": "TextGenerate", "inputs": {"clip": ["1", 0], "prompt": instruction, "image": ["2", 0],
                                                                     "max_length": d["tokens"], "sampling_mode": "off"}},
                      "4": {"class_type": "PreviewAny", "inputs": {preview_in: ["3", 0]}}}

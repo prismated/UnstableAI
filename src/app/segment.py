@@ -22,6 +22,7 @@ from .comfy import ComfyError
 MODEL = re.compile(r"(^|[^a-z0-9])sam[-_. ]?3(?![a-z]*d[-_ .]?body)", re.I)
 NODE = "UAI_SegmentSubjects"
 NODE_TEXT = "UAI_SegmentText"
+NODE_QUICK = "UAI_SegmentQuick"     # one pass, also on the processor
 MAX_SIDE = 1536                 # larger boxes are analysed at this size
 _cache, _lock = {}, threading.Lock()
 
@@ -82,6 +83,76 @@ def build(comfy, image_name, mode, model, prompt="", threshold=0.5, sensitivity=
     return g.nodes, [g.add("PreviewImage", images=pics)]
 
 
+OUT_OF_MEMORY = re.compile(r"out of memory|OutOfMemory|allocation on device|not enough (gpu )?memory|cannot allocate|alloc_failed", re.I)
+_cpu_only = {"why": ""}             # set once the graphics card had no room for SAM: the processor from then on (until a restart)
+
+
+def cpu_ready(comfy):
+    """Can SAM run on the processor here? (ComfyUI's Select Model Device and UnstableAI's current nodes)"""
+    return comfy.has("SelectModelDevice") and comfy.has(NODE_QUICK)
+
+
+def on_cpu(comfy, device):
+    """Does the next search run on the CPU?"""
+    return device == "cpu" or (device != "gpu" and bool(_cpu_only["why"]) and cpu_ready(comfy))
+
+
+def build_quick(comfy, image_name, model, prompt, threshold, cpu):
+    """The matches only, in one look at the picture: what the Face Detailer needs after every picture."""
+    g = workflows.Graph(comfy)
+    out = workflows.out
+    img = out(g.add("LoadImage", image=image_name))
+    ck = g.add("CheckpointLoaderSimple", ckpt_name=model)
+    clip, mdl = out(ck, 1), out(ck)
+    if cpu:
+        mdl = out(g.add("SelectModelDevice", model=mdl, device="cpu"))
+        # (no Select CLIP Device: ComfyUI reloads only the text part for it, which fails with SAM's checkpoint. The text is
+        # short, encoded once and then comes from ComfyUI's cache.)
+        cond = out(g.add("CLIPTextEncode", clip=clip, text=text_prompt(prompt, 64)))
+        n = g.add(NODE_QUICK, model=mdl, image=img, conditioning=cond, threshold=threshold)
+        return g.nodes, [g.add("PreviewImage", images=out(n))], True
+    cond = out(g.add("CLIPTextEncode", clip=clip, text=text_prompt(prompt, 64)))
+    n = g.add("SAM3_Detect", model=mdl, image=img, conditioning=cond, threshold=threshold, refine_iterations=0, individual_masks=True)
+    return g.nodes, [g.add("PreviewImage", images=out(g.add("MaskToImage", mask=out(n))))], False
+
+
+def quick(comfy, img, prompt, threshold=0.65, device="auto", cancelled=None):
+    """[bool masks] of the matches; device: auto (graphics card; the processor when that is out of memory) | gpu | cpu."""
+    comfy.object_info()
+    st = status(comfy)
+    if not st["text"]:
+        raise Setup("This ComfyUI has no SAM 3 nodes – update ComfyUI (Model Manager › Workflows › Update ComfyUI).", "workflows")
+    if not st["model"]:
+        raise Setup("The SAM 3.1 model is not installed yet – the Model Manager downloads it (Models › Select tool).", "models")
+    if device == "cpu" and not cpu_ready(comfy):
+        raise Setup("SAM on the CPU needs the current UnstableAI nodes – update them in Model Manager › Node packs, then restart ComfyUI.", "packs")
+    flat = flatten(img)
+    threshold = max(0.05, min(0.95, float(threshold)))
+    name = comfy.upload_image(flat, f"seg_{uuid.uuid4().hex[:10]}.png")
+    cpu = on_cpu(comfy, device)
+    while True:
+        graph, nodes, packed = build_quick(comfy, name, st["model"], prompt, threshold, cpu)
+        try:
+            pics = _wait(comfy, graph, nodes, 900, cancelled)[0]
+            break
+        except ComfyError as e:
+            if "0 elements" in str(e):              # nothing found: ComfyUI fails on an empty mask batch
+                return []
+            if cpu or device == "gpu" or not OUT_OF_MEMORY.search(str(e)) or not cpu_ready(comfy):
+                raise
+            _cpu_only["why"] = str(e)[:200]
+            print("[UnstableAI] SAM 3: no room on the graphics card - it runs on the processor from now on.")
+            cpu = True
+    pics = [p for p in pics if p.size == flat.size]
+    if not packed:
+        return [m for m in (np.asarray(p.convert("L")) > 127 for p in pics) if m.any()]
+    masks = []
+    for p in pics:
+        a = np.asarray(p.convert("RGB"))
+        masks += [m for m in (((a[..., j // 8] >> (j % 8)) & 1) > 0 for j in range(24)) if m.any()]
+    return masks
+
+
 def pack(masks):
     """[bool arrays] -> [PIL RGB], 24 masks per picture."""
     out = []
@@ -102,11 +173,15 @@ def count_packed(pics):
     return n
 
 
-def _wait(comfy, graph, nodes, timeout=600):
+def _wait(comfy, graph, nodes, timeout=600, cancelled=None):
     """The pictures of each preview node."""
-    pid = comfy.queue(graph, uuid.uuid4().hex)
+    # the image model in use stays in ComfyUI's memory while SAM works (and the other way round, see generate._with_keepalive)
+    pid = comfy.queue(generate.keep_image_model(graph), uuid.uuid4().hex)
     t0 = time.time()
     while time.time() - t0 < timeout:
+        if cancelled and cancelled():
+            comfy.interrupt(pid)
+            raise ComfyError("Generation terminated by user.")
         h = comfy.history(pid)
         st = (h or {}).get("status", {})
         if h and (h.get("outputs") or st.get("completed") or st.get("status_str") == "error"):

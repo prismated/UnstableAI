@@ -68,6 +68,10 @@ KB = [
              "the main prompt covers what no region claims, and regions blend at their feathered edges (the "
              "feather setting, in pixels). Tip: describe the shared scene in the main prompt, only the differences "
              "in the regions."},
+    {"title": "ControlNet pictures dark, flat or noisy", "keys": "controlnet dark washed flat grainy noisy colors contrast lost extra arms limbs style vpred",
+     "text": "Dark, flat or grainy pictures with a ControlNet: check that the layer has a preprocessor - with 'none' its picture is sent as it is, "
+             "which is right only for a finished map. Use Strength 0.75 and End 75 percent, less if the picture still looks forced, and a "
+             "ControlNet from the first group of the Control model list."},
     {"title": "ControlNet", "keys": "controlnet control net pose depth canny lineart edges guide structure preprocessor lllite openpose scribble",
      "text": "A ControlNet makes the picture follow a guide image's structure - a pose skeleton, a depth map, edge "
              "or line art - while the prompt decides the look. In the Canvas, select a raster layer and "
@@ -109,7 +113,8 @@ KB = [
              "text to image. An inpaint mask limits where the edit goes back. The prompt enhancer (Sampling panel, with Max tokens and Think first) "
              "rewrites short instructions into the long brief the models expect. Both work at 4 MP and up, so small "
              "boxes are generated larger. MiniMax H3 has regional prompts and honours Strength below 1; the fast one "
-             "always redraws the picture in 8 steps. No negative prompt, CFG 1. The Upscale tab has an experimental MiniMax H3 Image method: one pass at up to "
+             "always redraws the picture in 8 steps. No negative prompt, CFG 1. Keep the original's colours (References, on by default) evens out the darker "
+             "shadows and yellower skin H3 gives; switch it off for edits of light, such as night or sunset. The Upscale tab has an experimental MiniMax H3 Image method: one pass at up to "
              "20 MP with the picture as <Picture 1> (LCM sampler, 6 steps). Models: Model Manager (the "
              "smallest files by default; 24 GB+ options for larger ones)."},
     {"title": "Image references for other models", "keys": "reference references snapref anima ref adapter likeness character style art qwen image_1 image_2 flux klein reference latent",
@@ -183,12 +188,19 @@ KB = [
              "and click, SAM 3.1) and By text (write what to select). Shift adds, Alt takes away. Then drag it with the Move tool, use "
              "Transform, or turn it into an inpaint mask or a regional prompt. Rip out takes the pixels from the layer, Duplicate copies "
              "them. While something is selected, brush, eraser, fill and the other tools only change that part of the current layer; Esc deselects. Subjects and By text need the SAM 3.1 model from the Model Manager. If Subjects misses parts, raise Sensitivity; By text has Detail for that. List subjects in By text lets a vision model list what is in the picture; click the ones to select. Show map (or F6) colours everything it found."},
+    {"title": "Remove or copy things without AI: patch brush, clone brush, content-aware fill", "keys": "remove erase object clone stamp patch heal healing brush content-aware content aware fill retouch hole rip out",
+     "text": "Patch brush (J): paint over what should go and let go; it is filled from its surroundings, without AI. Clone brush (K): Alt+click where to copy from, then paint. "
+             "With a selection: Content-aware fill in the Select window (Shift+F5), and Fill the hole when you rip something out to move it. To leave the picture untouched, "
+             "paint on a new empty layer with From set to all visible."},
+    {"title": "ComfyUI launch arguments: attention, RAM, VRAM", "keys": "launch arguments flags command line comfyui start attention comfy kitchen xformers sage ram vram memory cache reserve lowvram fp8",
+     "text": "Settings > Launch arguments: checkboxes for how ComfyUI starts. Attention (Comfy Kitchen is recommended), RAM limit and caches, VRAM mode and GB to reserve, precision. "
+             "They are used after ComfyUI restarts; Save and restart ComfyUI does that."},
     {"title": "Smart layers and resetting transforms", "keys": "smart layer original quality reset scale rotation perspective grid mesh puppet lossless convert rasterize non-destructive",
      "text": "A transformed raster layer keeps its original picture (an S in the Layers list), so scaling down and up again loses no "
-             "quality. Layer settings lists every change with an x to take it back on its own; right-click > Reset transforms does the same. "
-             "Right-click > Convert to smart layer protects it from brushes; Rasterize makes it normal pixels. 'Keep the original' in the Transform bar switches this off."},
+             "quality. Layer settings lists every change with an x to take it back on its own; right-click > Transform > Reset everything does the same. "
+             "Right-click > Layer > Convert to smart layer protects it from brushes; Rasterize makes it normal pixels. 'Keep the original' in the Transform bar switches this off."},
     {"title": "Layer masks (erase without losing anything)", "keys": "layer mask hide erase non-destructive reveal black white feather invert link apply",
-     "text": "Right-click a raster layer > Add layer mask. Its picture appears beside the layer in the list: click it to work on the mask (black "
+     "text": "Select a raster layer, then Layer settings > Add mask. Its picture appears beside the layer in the list: click it to work on the mask (black "
              "hides, white shows, X switches, the eraser hides), click the layer's own picture to work on the layer. The curves button in the row then opens "
              "Mask adjustments with contrast, curve and Feather. Shift+click switches the mask off."},
     {"title": "Layer adjustments (colours, brightness, curves)", "keys": "adjustments adjust hue saturation brightness contrast gamma curves sharpness vibrance colour color correction original revert",
@@ -197,7 +209,7 @@ KB = [
              "With a selection they act only inside it. Make permanent writes them into the pixels."},
     {"title": "Text on the canvas", "keys": "text tool write letters font caption title speech bubble outline typography edit rasterize",
      "text": "Press Shift+T in a Canvas, click and write. The bar has font, size, bold, italic, alignment, colour, spacing and outline. Text stays "
-             "editable and sharp after any transform (T). Double-click it with the Move tool to edit; right-click > Rasterize text turns it into "
+             "editable and sharp after any transform (T). Double-click it with the Move tool to edit; right-click > Layer > Rasterize text turns it into "
              "pixels. A PSD gets pixels, the project keeps the text."},
     {"title": "Transform a layer", "keys": "transform rotate flip mirror perspective warp grid mesh puppet pins bend layer turn",
      "text": "Press T in a Canvas (or right-click a layer > Transform): rotate and resize freely, perspective, a smooth 2x2 or "
@@ -221,6 +233,10 @@ KB = [
      "text": "The Upscale tab's SeedVR2 method restores and enlarges a picture in one step, without a prompt: it adds "
              "fine detail and keeps the picture as it is. It needs the SeedVR2 node pack and its models, both in File > "
              "Model Manager. Out of memory: more Block swap, a smaller VAE tile, or the 3B or GGUF model."},
+    {"title": "Tile upscale (Upscale tab)", "keys": "tile upscale multiplier enlarge tiles before redraw finer small details supersample",
+     "text": "Tile upscale (Upscale tab, all tiled methods, 1 to 2): every tile is enlarged by this much, redrawn at that size and scaled back, "
+             "so small details come out finer. Result size and number of tiles stay the same; 1 = off. Time and graphics memory grow with the "
+             "area: 1.5 is 2.25 times the pixels, 2 is 4 times. If things appear twice, lower it or the denoise, or use a ControlNet."},
     {"title": "Upscaling (tiled redraw)", "keys": "upscale upscaling tiles tile overlap tiled detail enlarge resolution esrgan megapixel mp",
      "text": "The Upscale tab enlarges a picture and then redraws it in tiles to add real detail. The picture is "
              "first enlarged (with an upscale model such as ESRGAN if you choose one, then lanczos to the exact "
@@ -257,8 +273,13 @@ KB = [
      "text": "Click the floppy disk in the header of a Canvas tab. Click a layer or draw a box to choose the area (it can snap to layer edges and "
              "corners), then Copy to clipboard or Save to file. Include prompt and settings decides whether a PNG carries them; off, the file is just the picture."},
     {"title": "Drop a generated picture on the Canvas", "keys": "drop paste import picture metadata settings lora load new canvas layer ask",
-     "text": "If the picture carries UnstableAI settings, a window asks: add it as a layer, open a new canvas with its settings, or load the settings "
-             "(prompt, model, LoRAs, seed) into this canvas."},
+     "text": "If the picture carries settings from UnstableAI, Stable Diffusion WebUI, Forge, InvokeAI or ComfyUI, a window lists them all ticked: picture, "
+             "prompts, model, each LoRA, sampling, seed, size. Untick what you don't want, then: Use what is ticked, In a new canvas, or Only the picture."},
+    {"title": "Face Detailer", "keys": "face faces detailer adetailer eyes blurry small fix detail redraw sharpen hands",
+     "text": "The Face Detailer section in the left panel (Canvas and Generate) finds faces with SAM 3.1 and redraws each one larger. Tick Detail faces after "
+             "generating, or press Detail faces now. Denoise 0.3-0.45 keeps the same face. In a Canvas every face becomes its own layer, so parts can be erased; "
+             "in Generate, the tick Faces under a picture or on its thumbnail shows or hides them. Refine after every: 1 = after each picture, 5 = after "
+             "every five. SAM waits in RAM while the image model works; with too little VRAM it runs on the processor (slow)."},
     {"title": "Settings stored in pictures", "keys": "metadata png settings read load info drop parameters",
      "text": "Pictures made by UnstableAI store their settings (prompt, model, LoRAs, sampler, seed ...). Reading "
              "them - or dropping such a PNG on the panel - loads them back, so you can continue from any old "

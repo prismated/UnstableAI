@@ -259,8 +259,7 @@ def run(job, comfy, cfg, req, queue_and_wait):
             "description": desc, "shape": used, "shape_word": word, "object_from": how, "models": found,
             "comfy_file": f.get("subfolder", "") + "/" + f["filename"]}
     stamp = datetime.now()
-    out_dir = config.output_dir(cfg) / stamp.strftime("%Y-%m-%d")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = config.day_dir(cfg, "view3d", stamp)
     base = f"{stamp.strftime('%H%M%S')}_{seed}_{job.id[:4]}_3d"
     (out_dir / f"{base}.ksplat").write_bytes(data)
     src.save(out_dir / f"{base}_source.png")
