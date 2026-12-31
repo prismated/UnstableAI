@@ -24,9 +24,9 @@ Sharper faces, settings from other programs' pictures, and tools that fix a pict
 
 **[Full changelog here](release_notes.md)**
 
-### ⚠️ v0.2 users - update ComfyUI first – and back it up
+### ⚠️ v0.1 users - update ComfyUI first – and back it up
 
-If you are updating from v0.2, some features need a recent ComfyUI (0.50 or newer for all of them). If yours is that new already, skip this step. A ComfyUI update can break a node pack you rely on, so make a backup before you start.
+If you are updating from v0.1, some features need a recent ComfyUI (0.50 or newer for all of them). If yours is that new already, skip this step. A ComfyUI update can break a node pack you rely on, so make a backup before you start.
 
 **[`update_comfyui.bat`](update_comfyui.bat)** does both:
 
