@@ -20,7 +20,7 @@ Sharper faces, settings from other programs' pictures, and tools that fix a pict
 
 - **Tidier:** simplified and organized menus, outputs sorted by day and mode, gallery thumbnail management improvements and previews of each tab – no more guessing what’s inside.
 
-- **Other UI improvements: e.g. clear representation of aspect ratio**
+- **Other UI improvements:** e.g. clear representation of aspect ratio
 
 **[Full changelog here](release_notes.md)**
 
