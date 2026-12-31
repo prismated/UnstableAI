@@ -6,7 +6,7 @@
 
 Sharper faces, settings from other programs' pictures, and tools that fix a picture without AI:
 
-- **Face Detailer:** finds the faces in a picture and details them automatically. It runs after every picture or when you press the button, and every face is a layer of its own. [How it works](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md#face-detailer)
+- **Face Detailer:** finds the faces in a picture and details them automatically. It runs after every picture or when you press the button, and every face is a layer of its own. [How it works](release_notes.md#face-detailer)
 
 - **Bring your pictures along:** drop one made with Stable Diffusion WebUI, Forge, Forge Neo, InvokeAI or ComfyUI, and tick what you want from it: prompt, model, LoRAs with their weights, sampling, seed, size.
 
@@ -22,13 +22,13 @@ Sharper faces, settings from other programs' pictures, and tools that fix a pict
 
 - **Other UI improvements: e.g. clear representation of aspect ratio**
 
-**[Full changelog here**](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md)
+**[Full changelog here](release_notes.md)**
 
-### ⚠️ v0.1 users - update ComfyUI first – and back it up
+### ⚠️ v0.2 users - update ComfyUI first – and back it up
 
-If you are updating from v0.1, some features need a recent ComfyUI (0.50 or newer for all of them). If yours is that new already, skip this step. A ComfyUI update can break a node pack you rely on, so make a backup before you start.
+If you are updating from v0.2, some features need a recent ComfyUI (0.50 or newer for all of them). If yours is that new already, skip this step. A ComfyUI update can break a node pack you rely on, so make a backup before you start.
 
-**[`update_comfyui.bat`**](file:///G:/GameDev/AI_UI_Comfy/github/update_comfyui.bat) does both:
+**[`update_comfyui.bat`](update_comfyui.bat)** does both:
 
 1. Close UnstableAI and ComfyUI.
 
@@ -42,7 +42,7 @@ It works with a ComfyUI that has its own venv and with the portable build, and n
 
 > The *Update ComfyUI* button in **File › Model Manager › Workflows** is quicker, but it makes **no backup**.
 
-**[Full changelog: release notes**](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md) · **[Download from Releases**](file:///G:/GameDev/releases)
+**[Full changelog: release notes](release_notes.md)** · **[Download from Releases](../../releases)**
 
 > **Windows only for now.** A Linux version is in the works and builds already, but it hasn't been checked enough to release.
 
@@ -50,7 +50,7 @@ It works with a ComfyUI that has its own venv and with the portable build, and n
 
 The canvas is now a real layer editor, and there are new ways to upscale, repair and edit pictures:
 
-- **Select things by name:** a vision model looks at your picture and lists what is in it: *woman, black gloves, red car…* Double-click a word, and that object is selected on the canvas. No outlines to trace, no prompt to think up. [How it works](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md#select-things-by-name)
+- **Select things by name:** a vision model looks at your picture and lists what is in it: *woman, black gloves, red car…* Double-click a word, and that object is selected on the canvas. No outlines to trace, no prompt to think up. [How it works](release_notes.md#select-things-by-name)
 
 - **More ways to select, and to transform:** box, lasso, smart brush, or point at a subject and click. Then rotate, bend with a grid or mesh, or pose with puppet pins.
 
@@ -82,7 +82,7 @@ The canvas is now a real layer editor, and there are new ways to upscale, repair
 
 - An NVIDIA GPU is recommended. How much VRAM you need depends on the model family; the Model Manager offers smaller files for 16 GB cards and bigger ones for 24 GB and more.
 
-**Updating:** close UnstableAI and replace `UnstableAI.exe`. Your settings, pictures and session in `config\`, `outputs\` and `session\` stay. On the first start a window offers to update the nodes that are too old. [From 0.2](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md#updating-from-02) · [from 0.1](file:///G:/GameDev/AI_UI_Comfy/github/release_notes.md#updating-from-01)
+**Updating:** close UnstableAI and replace `UnstableAI.exe`. Your settings, pictures and session in `config\`, `outputs\` and `session\` stay. On the first start a window offers to update the nodes that are too old. [From 0.2](release_notes.md#updating-from-02) · [from 0.1](release_notes.md#updating-from-01)
 
 ## Getting started
 
